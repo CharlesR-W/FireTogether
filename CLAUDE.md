@@ -4,9 +4,9 @@ A neuroscience circuit-building puzzle game. Read `DESIGN.md` (what and why)
 and `docs/INTERFACES.md` (contracts) before changing anything.
 
 - Static site: plain ES modules, no build step, no framework, no dependencies
-  at run time. It is served locally at `http://firetogether.localhost:8771/index.html`
-  if that responds; otherwise use `file://` only for screenshots of static
-  pages (ES modules need http: use the URL above).
+  at run time. An always-on local server serves this folder at
+  `http://firetogether-495004.localhost:8771/index.html` (ES modules need http,
+  so use that URL, never `file://`, and never start a server).
 - Tests: `npm test` (`node --test test/`). Keep them fast (whole suite under a
   minute). Pipe noisy output through `squeeze`.
 - Screenshots: `node scripts/shot.mjs <url> <out.png> [js] [waitMs]` (env `W`,
