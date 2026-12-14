@@ -1,0 +1,12 @@
+{
+  "name": "fire-together",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}
