@@ -204,6 +204,9 @@ you need; keep them general and tested. For rhythms in short runs prefer
                                      // between populations with several units; absent = the engine default
   },
   rules: ['inputs-excite'],          // optional per-level house rules (see §6)
+                                     // listed under the house rules as "This level"; a rule function
+                                     // may carry an optional `label` (one line, the job text's wording),
+                                     // e.g. bgWiring.label = 'Build only connections the basal ganglia have.'
   start: build,                      // fixed nodes (inputs, outputs) and anything pre-wired
   tests: [
     { name: 'drive low',

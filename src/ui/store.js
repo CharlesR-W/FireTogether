@@ -94,7 +94,7 @@ export function normaliseBuild(b, level, parts) {
 const RULE_NAMES = {
   dale: "Dale's principle", 'inputs-excite': 'Long wires excite', spikes: 'Spikes only',
   weights: 'No one sets the weights', limit: 'Parts limit', limits: 'Parts limit', palette: 'Parts list', fixed: 'Fixed parts',
-  wiring: 'Wiring', engine: 'Simulator',
+  wiring: 'Wiring', engine: 'Simulator', anatomy: 'Anatomy',
 };
 export const ruleName = (id) => RULE_NAMES[id] || null;
 

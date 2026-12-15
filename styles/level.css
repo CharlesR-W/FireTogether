@@ -16,6 +16,10 @@
 .rule.open { white-space: normal; }
 .rule .n { font: 10.5px var(--mono); color: var(--dim); margin-right: 5px; }
 .rule.new { box-shadow: inset 2px 0 0 var(--accent); }
+/* the level's own rules, under the chapter rules */
+.rules.here { margin-top: 6px; }
+.rules.here .here-h { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); font-weight: 600; margin: 0 0 3px; }
+.rules.here .rule b { font-weight: 600; color: var(--text); }
 
 .parts { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .parts .list { flex: 1; min-height: 0; margin-right: -6px; padding-right: 6px; }

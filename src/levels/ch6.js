@@ -697,6 +697,177 @@ const autoreceptor = {
   ],
 };
 
+// ===========================================================================
+// 6-6 Sleep pressure (adenosine, caffeine, and receptors drifting the other way)
+//
+// The 6-1 switch again, with a patch of working cortex and the adenosine node,
+// whose level follows the mean activity of the glutamate populations (tau 4 h).
+// The player adds one projection from adenosine; only A1 on the arousal side
+// is strong enough to tip the flip-flop, and caffeine (A1/A2A antagonist) then
+// holds waking although the adenosine is still there. Over a fortnight on it
+// the A1 receptors drift the other way (adapt 0.3, tauSlow 5 days), so when the
+// drug stops the same adenosine bites harder than it ever did: the rebound.
+// Tuned (LC Hz in the morning and at the end of the day; LC Hz on days 10-15
+// while on caffeine and on days 22-24 after stopping; one day at step 0.125,
+// three weeks at a step of a day, so each point there is a day's average):
+//   A1 -> LC 3   (reference)  4.5 -> 0.0, VLPO 7.3   on 6.7  after 0.1  VLPO 5.3
+//   A1 -> LC 2                6.9 -> 6.2             never sleeps
+//   A1 -> LC 1                8.1 -> 7.6             never sleeps
+//   A1 -> orexin cells 3      4.5 -> 3.4             leans on waking, never sleeps
+//   A1 -> VLPO 3             9.3 -> 9.0              wrong side: quietens sleep-on cells
+//   A1 -> cortex 3            9.2 -> 8.9             lowers its own pressure
+//   A2A -> LC 3              14.5 -> 15.4            excitatory: more awake
+//   nothing                   9.2 -> 8.9
+// On caffeine the reference ends the day at 7.0 Hz with the adenosine level at
+// 1.87 of normal: the pressure is unfelt, not gone.
+
+const ADO_TILES = [
+  tile('in', 'input', 60, 60, 'the day\'s work', { sealed: 'in' }),
+  tile('ctx', 'ctxE', 230, 60, 'cortex, awake and working', { sealed: 'out' }),
+  tile('ado', 'adenosine', 430, 55, 'adenosine'),
+  tile('orx', 'orexin', 120, 290, 'orexin cells', { sealed: 'out' }),
+  tile('lc', 'lc', 650, 170, 'locus coeruleus', { opts: { base: 4 }, sealed: 'out' }),
+  tile('vlpo', 'vlpo', 390, 300, 'VLPO (sleep-on)', { opts: { base: 8 }, sealed: 'out' }),
+];
+const adoBuild = (edges, drugs = []) => ({
+  nodes: ADO_TILES,
+  edges: [...fix([syn('in', 'ctx', 'ampa', 1), syn('lc', 'ctx', 'alpha1', 3),
+    syn('vlpo', 'lc', 'gabaa', 3), syn('lc', 'vlpo', 'alpha2', 3), syn('orx', 'lc', 'ox', 3), syn('vlpo', 'orx', 'gabaa', 2)]),
+  ...edges],
+  drugs,
+});
+const adoArm = (to, receptor = 'a1', strength = 3) => [syn('ado', to, receptor, strength)];
+const ADO_SCOPE = { show: ['lc', 'vlpo', 'ado'], mode: 'rate' };
+const ADO_DAY = { days: 1, step: 0.125, duration: 1000, inputs: { in: C(5) }, init: { lc: 40, orx: 20 } };
+const ADO_WEEKS = { days: 24, step: 1, duration: 1000, inputs: { in: C(5) }, init: { lc: 40, orx: 20 }, drugs: { caffeine: [[2, 16]] } };
+
+const pressureCheck = (caffeine) => (r, { m, ports }) => {
+  const morning = m.hzDays(r, ports.lc, 0, 0.3);
+  const night = m.hzDays(r, ports.lc, 0.85, 1);
+  const vlpo = m.hzDays(r, ports.vlpo, 0.85, 1);
+  const level = m.levelDays(r, ports.ado, 0.85, 1);
+  const woke = morning > 2;
+  const slept = night < 1 && vlpo > 4;
+  const ok = caffeine ? woke && night > 2 : woke && slept;
+  const readouts = [
+    { label: 'arousal cells, morning', value: `${r1(morning)} Hz`, ok: woke },
+    { label: 'arousal cells, end of the day', value: `${r1(night)} Hz`, ok: caffeine ? night > 2 : night < 1 },
+    { label: 'sleep-on cells, end of the day', value: `${r1(vlpo)} Hz`, ok: caffeine ? true : vlpo > 4 },
+    { label: 'adenosine, end of the day', value: `${pct(level)} of the morning level`, ok: true },
+  ];
+  let fail = null;
+  if (!woke) fail = { id: 'never-wakes', text: `These cells were asleep by the morning (${r1(morning)} Hz). Sleep pressure has to build through the day, not sit on the switch from the start.` };
+  else if (!caffeine && night > morning) fail = { id: 'more-awake', text: `By the end of the day the arousal cells were firing faster than in the morning (${r1(morning)} to ${r1(night)} Hz). The adenosine is reaching a receptor that excites the cell it sits on. Adenosine has two, and only one of them is inhibitory.` };
+  else if (!caffeine && !slept) fail = { id: 'no-sleep', text: `A day's work built the adenosine up to ${pct(level)} of the morning level and the switch never crossed: the arousal cells ended the day at ${r1(night)} Hz. Nothing in your circuit lets that pressure push on the side that holds waking on.` };
+  else if (caffeine && night <= 2) fail = { id: 'caffeine-no-grip', text: 'The circuit fell asleep even with the adenosine receptors blocked, so whatever puts it to sleep here is not adenosine.' };
+  return { pass: ok, readouts, fail };
+};
+
+const reboundCheck = (r, { m, ports }) => {
+  const on = m.hzDays(r, ports.lc, 10, 15);
+  const off = m.hzDays(r, ports.lc, 22, 24);
+  const vlpo = m.hzDays(r, ports.vlpo, 22, 24);
+  const held = on > 3, rebound = off < 2 && off < 0.5 * on && vlpo > 1;
+  const ok = held && rebound;
+  return {
+    pass: ok,
+    readouts: [
+      { label: 'arousal cells, week 2 on the drug', value: `${r1(on)} Hz a day`, ok: held },
+      { label: 'arousal cells, the week after stopping', value: `${r1(off)} Hz a day`, ok: rebound },
+      { label: 'sleep-on cells, the week after stopping', value: `${r1(vlpo)} Hz a day`, ok: rebound },
+    ],
+    fail: ok ? null : (held
+      ? { id: 'no-rebound', text: `Stopping the drug put the circuit back where it started (${r1(on)} Hz on it, ${r1(off)} Hz after). Nothing in this circuit changed over the fortnight.` }
+      : { id: 'blocked-anyway', text: `The arousal cells were only at ${r1(on)} Hz in the second week, with the adenosine receptors blocked all the while. Fix the day first.` }),
+  };
+};
+
+const sleepPressure = {
+  id: '6-6',
+  title: 'Sleep pressure',
+  engine: 'rate',
+  client: 'Hypothalamus, sleep medicine clinic',
+  job: 'The same switch, with a patch of cortex doing a day\'s work. Adenosine collects while the brain works and clears while it rests, and this circuit cannot feel it: started awake, it stays awake for ever. Give the pressure somewhere to act, so that a day\'s work ends in sleep. Then see what a drug that blocks those receptors does, on the first day and after a fortnight.',
+  palette: {
+    cells: [],
+    receptors: ['a1', 'a2a'],
+    channels: [],
+    stp: false, rules: [], delays: [], drugs: [],
+    max: { cells: 0, edges: 1 },
+  },
+  rules: [],
+  start: adoBuild([]),
+  tests: [
+    { name: 'a day and a night', stimulus: ADO_DAY, check: pressureCheck(false), scope: ADO_SCOPE },
+    { name: 'the same day, on caffeine', stimulus: { ...ADO_DAY, drugs: { caffeine: [[0, 1]] } }, check: pressureCheck(true), scope: ADO_SCOPE },
+    { name: 'a fortnight on caffeine, then stopping', stimulus: ADO_WEEKS, check: reboundCheck, scope: ADO_SCOPE },
+  ],
+  view: null,
+  hints: [
+    'Adenosine is a signal of work done. Which cells, if they were quietened, would let the switch fall to the sleep side? And which of the two adenosine receptors quietens a cell?',
+    'A1 is the inhibitory one. Put it on the arousal nucleus, strongly: the switch resists, so a weak push does nothing at all.',
+  ],
+  reveal: {
+    title: 'How the brain does it: two clocks for sleep',
+    text: 'Sleep is timed by two things at once: the circadian clock in the suprachiasmatic nucleus, and sleep pressure, which builds with time awake and falls during sleep. Adenosine is the best-understood carrier of that pressure, accumulating in the basal forebrain and elsewhere with the brain\'s metabolic work and acting through inhibitory A1 receptors on wake-promoting cells. Caffeine is an antagonist at A1 and A2A receptors: it does not remove the pressure, it stops it being felt, which is why the tiredness arrives all at once when it wears off. Weeks of it leave more A1 receptors than before, so the same adenosine now bites harder and a missed morning coffee brings headache and sleepiness for a few days. This is the same adaptation as the opioid level, running in the other direction: block a receptor for long enough and the cell makes more of them.',
+  },
+  unlocks: ['adenosine', 'a1', 'a2a', 'caffeine', 'orxblock'],
+  notebook: [
+    { id: '6-6-a',
+      text: 'Adenosine builds up while the brain {0} and acts on the arousal cells through the {1} receptor, which quietens them.',
+      blanks: [
+        { answer: 'works', options: ['works', 'rests'] },
+        { answer: 'A1', options: ['A1', 'A2A'] },
+      ],
+      card: { q: 'What carries sleep pressure, and through which receptor?', a: 'Adenosine, built up by metabolic work, acting on inhibitory A1 receptors on wake-promoting cells' } },
+    { id: '6-6-b',
+      text: 'Caffeine is an adenosine {0}: the pressure is still there, but it cannot be felt.',
+      blanks: [{ answer: 'antagonist', options: ['antagonist', 'agonist', 'reuptake blocker'] }],
+      card: { q: 'How does caffeine work?', a: 'It blocks A1 and A2A adenosine receptors, so accumulated sleep pressure is not felt' } },
+    { id: '6-6-c',
+      text: 'After a fortnight of a blocker the cell makes {0} receptors, so stopping it leaves the signal {1} than before.',
+      blanks: [
+        { answer: 'more', options: ['more', 'fewer'] },
+        { answer: 'stronger', options: ['stronger', 'weaker'] },
+      ],
+      card: { q: 'What does a receptor do when it is blocked for weeks, and what happens on stopping?', a: 'It upregulates; stopping leaves the natural signal acting on more receptors, so the effect rebounds past baseline' } },
+    { id: '6-6-d',
+      text: 'A drug given for weeks and then stopped shows two faces of one adaptation: the effect {0} while it is taken, and the opposite appears when it {1}.',
+      blanks: [
+        { answer: 'fades', options: ['fades', 'grows'] },
+        { answer: 'stops', options: ['stops', 'is doubled'] },
+      ],
+      card: { q: 'What links tolerance and withdrawal?', a: 'One adaptation seen twice: the receptors move to oppose the drug, which blunts it, and then stands exposed when it goes' } },
+    { id: '6-6-e',
+      text: 'The histamine cells that help hold waking on live in the {0}.',
+      blanks: [{ answer: 'tuberomammillary nucleus', options: ['tuberomammillary nucleus', 'basal forebrain', 'raphe nuclei'] }],
+      card: { q: 'Where do the brain\'s histamine cells live, and what blocks their receptors?', a: 'The tuberomammillary nucleus of the hypothalamus; older antihistamines block H1 and make people drowsy' } },
+  ],
+  experiment: {
+    id: '6-6-x',
+    question: 'On the caffeine day, also give a sleeping pill that blocks orexin receptors. The switch…',
+    options: ['stays awake as before', 'falls asleep anyway', 'flickers between the two'], answer: 1,
+    build: adoBuild(adoArm('lc'), ['orxblock']),
+    test: 1,
+    readout(r, { m, ports }) {
+      return [{ label: 'arousal cells, morning', value: `${r1(m.hzDays(r, ports.lc, 0, 0.3))} Hz` },
+        { label: 'arousal cells, end of the day', value: `${r1(m.hzDays(r, ports.lc, 0.85, 1))} Hz` },
+        { label: 'sleep-on cells, end of the day', value: `${r1(m.hzDays(r, ports.vlpo, 0.85, 1))} Hz` }];
+    },
+    after: 'It sleeps, and from the morning. Blocking the orexin receptors takes away what was holding the arousal side up, so the switch falls over regardless of whether the pressure on it can be felt. This is how suvorexant works, and it is a different way into sleep from the older pills, which push on GABA-A instead.',
+    card: { q: 'How does an orexin receptor antagonist cause sleep?', a: 'It removes the orexin push that holds the arousal side of the switch on, rather than sedating the whole brain' },
+    label: 'with an orexin antagonist too',
+  },
+  reference: adoBuild(adoArm('lc')),
+  wrong: [
+    { name: 'nothing placed', build: adoBuild([]), failId: 'no-sleep' },
+    { name: 'A1 on the sleep-on cells', build: adoBuild(adoArm('vlpo')), failId: 'no-sleep' },
+    { name: 'A1 on the cortex itself', build: adoBuild(adoArm('ctx')), failId: 'no-sleep' },
+    { name: 'the excitatory adenosine receptor', build: adoBuild(adoArm('lc', 'a2a')), failId: 'more-awake' },
+    { name: 'right receptor, too weak', build: adoBuild(adoArm('lc', 'a1', 2)), failId: 'no-sleep' },
+  ],
+};
+
 export default {
   chapter: {
     n: 6,
@@ -704,5 +875,5 @@ export default {
     intro: 'The circuits are mostly given, and something is wrong with each. Your parts are slow modulatory projections and drugs, each of a mechanism class with a target.',
     rule: 'Modulators are broadcast and slow. One small nucleus reaches widely, through slow receptors; drugs go everywhere too.',
   },
-  levels: [switchHolds, notEnough, storm, adaptation, autoreceptor],
+  levels: [switchHolds, notEnough, storm, adaptation, autoreceptor, sleepPressure],
 };

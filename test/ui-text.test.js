@@ -26,3 +26,13 @@ test('the experiment names channel changes', async () => {
   assert.equal(describeChange(ref, { nodes: [{ id: 'a', type: 'pyr', channels: [] }], edges: [] }, parts), 'K(Ca) removed from the pyramidal cell');
   assert.equal(describeChange(ref, { nodes: [{ id: 'a', type: 'pyr', channels: ['kca', 'hcn'] }], edges: [] }, parts), 'HCN added to the pyramidal cell');
 });
+
+test('a level lists its own rules, function rules by their label', async () => {
+  const { levelRuleLines } = await import('../src/ui/palette.js');
+  const fn = () => null; fn.label = 'Wire as the thalamus is wired.';
+  const lines = levelRuleLines({ rules: ['inputs-excite', 'weights', fn, () => null], palette: { strength: 2 } });
+  assert.equal(lines[0].name, 'Long wires excite');
+  assert.match(lines[1].text, /strength 2/);
+  assert.equal(lines[2].text, 'Wire as the thalamus is wired.');
+  assert.ok(lines[3].text.length > 10);
+});

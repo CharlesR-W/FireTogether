@@ -17,7 +17,7 @@ export function renderLeft(col, ctx) {
     h('div', { class: 'job' }, h('span', { class: 'client' }, level.client), level.job),
     jobTests);
 
-  const rules = h('section', { class: 'panel' }, h('h3', null, 'House rules'), houseRules(ctx));
+  const rules = h('section', { class: 'panel' }, h('h3', null, 'House rules'), houseRules(ctx), levelRules(level));
   const cardSlot = h('div', { class: 'pcard' });
   const list = h('div', { class: 'list scroll' });
   const partsPanel = h('section', { class: 'panel parts' }, list);
@@ -98,6 +98,30 @@ function houseRules(ctx) {
   if (!chs.length) return h('div', { class: 'dim', style: { fontSize: '12px' } }, 'None yet.');
   return h('div', { class: 'rules' }, ...chs.map((c) => {
     const el = h('div', { class: `rule${c.chapter.n === n ? ' new' : ''}`, title: ruleText(c.chapter) }, h('span', { class: 'n' }, c.chapter.n), ruleText(c.chapter));
+    el.addEventListener('click', () => el.classList.toggle('open'));
+    return el;
+  }));
+}
+
+// The level's own rules (level.rules): named ones with their short text, a rule
+// function by its `label` (else a plain fallback). One line each; click to open.
+const LEVEL_RULE = {
+  'inputs-excite': ['Long wires excite', () => 'Input lines may only excite. To inhibit, excite a local interneuron.'],
+  weights: ['No one sets the weights', (lv) => `Every new synapse starts at strength ${lv.palette?.strength ?? 1}. Learning rules change it.`],
+};
+export function levelRuleLines(level) {
+  return (level.rules || []).map((r) => {
+    if (typeof r === 'function') return { name: null, text: r.label || 'This level allows only some connections; a refused one says why.' };
+    const [name, text] = LEVEL_RULE[r] || [String(r), () => ''];
+    return { name, text: text(level) };
+  });
+}
+function levelRules(level) {
+  const lines = levelRuleLines(level);
+  if (!lines.length) return null;
+  return h('div', { class: 'rules here' }, h('div', { class: 'here-h' }, 'This level'), ...lines.map(({ name, text }) => {
+    const full = name ? `${name}. ${text}` : text;
+    const el = h('div', { class: 'rule', title: full }, name ? h('b', null, `${name}. `) : null, text);
     el.addEventListener('click', () => el.classList.toggle('open'));
     return el;
   }));

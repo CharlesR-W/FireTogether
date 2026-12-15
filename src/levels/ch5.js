@@ -362,6 +362,7 @@ const PICK_TESTS = [
 // and striatal outputs keep to their channel.
 const BG_LINKS = { ctx: ['d1', 'd2', 'stn'], d2: ['gpe'], stn: ['gpi', 'gpe'], gpe: ['gpi', 'stn'], d1: ['gpi'], gpi: ['thal'], snc: ['d1', 'd2'] };
 const TILE_NAME = { ctx: 'cortex', snc: 'the dopamine cells', d1: 'D1 striatum', d2: 'D2 striatum', stn: 'the STN', gpe: 'GPe', gpi: 'GPi', thal: 'the thalamus' };
+bgWiring.label = 'Build only connections the basal ganglia have; striatal cells keep to their own channel.';
 function bgWiring(level, build) {
   const out = [];
   for (const e of build.edges || []) {
@@ -495,6 +496,7 @@ const TH_WHY = {
   sleep: 'Here the sleep signal acts on the thalamus and its reticular nucleus.',
   trn: 'The reticular nucleus inhibits only thalamic relay cells.',
 };
+thWiring.label = 'Wire only as the thalamus is wired: the retina reaches the relay, top-down input the relay or its reticular nucleus, and the reticular nucleus inhibits relay cells.';
 function thWiring(level, build) {
   const out = [];
   for (const e of build.edges || []) if (!e.fixed && !(TH_LINKS[e.from] || []).includes(e.to))
