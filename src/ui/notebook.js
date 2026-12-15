@@ -1,0 +1,72 @@
+// Notebook screen: completed statements by chapter, the parts encyclopaedia,
+// and flashcard export (a tick list chooses what goes in).
+import { h, fill } from './dom.js';
+import { partCard } from './partcard.js';
+import { filledStatement } from './debrief.js';
+import { makeCards, toTSV } from '../game/cards.js';
+import { levelStatus } from './progress.js';
+
+const KIND_ORDER = [['cell', 'Cells'], ['receptor', 'Receptors'], ['channel', 'Channels'], ['rule', 'Plasticity rules'], ['population', 'Populations'], ['modulator', 'Modulators'], ['drug', 'Drugs']];
+
+/** Parts the player has met: palettes of open levels, plus unlocks of solved ones. */
+export function seenParts(chapters, status, parts) {
+  const ids = new Set();
+  for (const c of chapters) for (const l of c.levels || []) {
+    const st = status[l.id];
+    if (!st || st === 'locked') continue;
+    for (const [k, v] of Object.entries(l.palette || {})) if (Array.isArray(v) && k !== 'delays') v.forEach((id) => typeof id === 'string' && ids.add(id));
+    for (const n of l.start?.nodes || []) ids.add(n.type);
+    if (st === 'solved') (l.unlocks || []).forEach((id) => ids.add(id));
+  }
+  return [...ids].filter((id) => parts[id]);
+}
+
+export function mountNotebook(root, app) {
+  const { chapters, parts } = app.state.src;
+  const nb = app.state.save.notebook;
+  const excluded = new Set(app.state.save.settings.exportExclude || []);
+  const status = levelStatus(chapters, app.state.save, app.state.unlockAll);
+
+  const stmtCol = h('section', { class: 'panel nb-stmts scroll' }, h('h3', null, 'Statements'));
+  let any = false;
+  for (const c of chapters) {
+    const done = (c.levels || []).flatMap((l) => (l.notebook || []).filter((st) => nb[st.id]).map((st) => ({ st, l })));
+    if (!done.length) continue;
+    any = true;
+    stmtCol.append(h('div', { class: 'nb-ch' }, `Chapter ${c.chapter.n}${c.chapter.title ? ' · ' + c.chapter.title : ''}`));
+    for (const { st, l } of done) {
+      const box = h('input', { type: 'checkbox', checked: !excluded.has(st.id), title: 'Include in flashcard export' });
+      box.addEventListener('change', () => {
+        box.checked ? excluded.delete(st.id) : excluded.add(st.id);
+        app.state.save.settings.exportExclude = [...excluded]; app.persist(); count();
+      });
+      stmtCol.append(h('label', { class: 'nb-st' }, box, h('span', null, filledStatement(st), h('span', { class: 'from mono' }, ` ${l.id}`))));
+    }
+  }
+  if (!any) stmtCol.append(h('p', { class: 'dim' }, 'Nothing yet. Solve a level and complete its debrief; the statements land here.'));
+
+  const enc = h('section', { class: 'panel nb-parts scroll' }, h('h3', null, 'Parts encyclopaedia'));
+  const seen = seenParts(chapters, status, parts);
+  for (const [kind, title] of KIND_ORDER) {
+    const ids = seen.filter((id) => parts[id].kind === kind);
+    if (!ids.length) continue;
+    enc.append(h('div', { class: 'nb-ch' }, title), h('div', { class: 'enc-grid' }, ...ids.map((id) => partCard(parts, id))));
+  }
+  if (!seen.length) enc.append(h('p', { class: 'dim' }, 'No parts met yet.'));
+
+  const info = h('span', { class: 'dim' });
+  const exp = h('button', { class: 'btn go', type: 'button' }, 'Export flashcards');
+  const cards = () => makeCards(chapters, nb, { exclude: [...excluded] });
+  const count = () => { const n = cards().length; info.textContent = `${n} card${n === 1 ? '' : 's'} · tab-separated, for Anki`; exp.disabled = !n; };
+  exp.addEventListener('click', () => {
+    const blob = new Blob([toTSV(cards())], { type: 'text/tab-separated-values' });
+    const a = h('a', { href: URL.createObjectURL(blob), download: 'fire-together-cards.tsv' });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+  count();
+
+  fill(root, h('main', { class: 'notebook' },
+    h('div', { class: 'nb-head' }, h('h2', null, 'Notebook'), info, exp),
+    h('div', { class: 'nb-grid' }, stmtCol, enc)));
+}

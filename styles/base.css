@@ -1,0 +1,66 @@
+/* Base: palette, type, panels, buttons. Screen-specific rules live in their own files. */
+:root {
+  --bg: #14181f; --bar: #0d1015; --panel: #1b2029; --item: #222833; --item2: #283040; --line: #2b3341; --line2: #3a4352;
+  --text: #e3e8ef; --soft: #c9d1dc; --dim: #8d98a8; --faint: #5d6775;
+  --exc: #ff9a3c; --inh: #5aa9ff; --mod: #b58cff; --input: #aab4c2;
+  --pass: #4cd07d; --fail: #ff5c5c; --accent: #ffd23f;
+  --mono: "JetBrains Mono", "DejaVu Sans Mono", "Menlo", monospace;
+  --sans: "Inter", "Helvetica Neue", "Liberation Sans", Arial, sans-serif;
+  --gap: 8px; --r: 7px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--text); font: 13px/1.4 var(--sans); overflow: hidden; -webkit-font-smoothing: antialiased; }
+button, select, input { font: inherit; color: inherit; }
+a { color: var(--soft); }
+.mono { font-family: var(--mono); }
+.dim { color: var(--dim); }
+.exc { color: var(--exc); } .inh { color: var(--inh); } .mod { color: var(--mod); } .input { color: var(--input); }
+.ok { color: var(--pass); } .bad { color: var(--fail); }
+
+#app { height: 100%; display: grid; grid-template-rows: 38px minmax(0, 1fr); }
+
+/* top bar */
+.topbar { display: flex; align-items: center; gap: 14px; padding: 0 14px; background: var(--bar); border-bottom: 1px solid var(--line); min-width: 0; }
+.topbar .brand { font-weight: 700; letter-spacing: .1em; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.topbar .where { color: var(--dim); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar .where b { color: var(--text); font-weight: 600; }
+.topbar .spacer { flex: 1; }
+.topbar .link { color: var(--dim); font-size: 12.5px; cursor: pointer; background: none; border: 0; padding: 4px 6px; border-radius: 4px; }
+.topbar .link:hover { color: var(--text); background: var(--item); }
+.topbar .mockflag { font: 11px var(--mono); color: var(--accent); border: 1px solid #5a4b17; padding: 1px 6px; border-radius: 4px; }
+
+/* panels */
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 9px 11px; min-height: 0; min-width: 0; position: relative; }
+.panel h3, .h3 { font-size: 10.5px; letter-spacing: .12em; color: var(--dim); font-weight: 600; text-transform: uppercase; margin-bottom: 6px; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.panel h3 .sub, .h3 .sub { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); overflow: hidden; text-overflow: ellipsis; }
+.scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+
+/* buttons */
+.btn { border: 1px solid var(--line2); background: var(--item); color: var(--soft); border-radius: 5px; padding: 4px 11px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.btn:hover:not(:disabled) { background: var(--item2); color: var(--text); }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn.go { background: var(--pass); border-color: var(--pass); color: #0d1015; }
+.btn.go:hover:not(:disabled) { background: #63dd90; color: #0d1015; }
+.btn.small { padding: 2px 8px; font-size: 11.5px; font-weight: 500; }
+.btn.danger:hover { border-color: var(--fail); color: var(--fail); }
+.btn.on { border-color: var(--soft); color: var(--text); background: var(--item2); }
+kbd { font: 10.5px var(--mono); color: var(--dim); border: 1px solid var(--line2); border-radius: 3px; padding: 0 4px; }
+
+/* toast */
+.toast { position: fixed; left: 50%; top: 46px; transform: translate(-50%, -8px); opacity: 0; pointer-events: none; z-index: 50;
+  background: #241b1d; border: 1px solid #6b3036; color: var(--text); padding: 7px 14px; border-radius: 6px; font-size: 13px; max-width: 640px; transition: opacity .15s, transform .15s; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.info { background: var(--item); border-color: var(--line2); }
+.toast b { color: var(--fail); font-weight: 600; }
+
+/* part card (palette click, inspector, encyclopaedia) */
+.card { background: var(--item); border-radius: 5px; padding: 8px 10px; font-size: 12.5px; }
+.card .name { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 7px; }
+.card .blurb { color: var(--dim); margin: 1px 0 5px; }
+.card .meta { display: flex; gap: 3px 12px; flex-wrap: wrap; margin-top: 6px; font-size: 11.5px; color: var(--dim); }
+.card .meta b { color: var(--soft); font-weight: 500; font-family: var(--mono); }
+.icon { flex: none; display: block; }
+
+@keyframes shake { 0%, 100% { transform: translateX(0); } 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+.shake { animation: shake .32s; }

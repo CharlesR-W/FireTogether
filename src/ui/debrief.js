@@ -1,0 +1,93 @@
+// After a solve: the reveal panel, then the debrief statements one at a time.
+// Each blank is a drop-down; a wrong choice shakes and resets; a completed
+// statement is saved to the notebook.
+import { h, fill } from './dom.js';
+import { glyphIcon } from './theme.js';
+import { fillStatement } from '../game/cards.js';
+
+export function openDebrief(ctx) {
+  // ctx: { level, parts, score, ref, done(id) -> bool, onComplete(id), next: level|null, onNext(), onClose() }
+  const { level } = ctx;
+  const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' });
+  const back = h('div', { class: 'modal-back' }, box);
+  back.addEventListener('pointerdown', (e) => { if (e.target === back) close(); });
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  document.body.append(back);
+  function close() { document.removeEventListener('keydown', onKey); back.remove(); ctx.onClose?.(); }
+
+  const stmts = level.notebook || [];
+  const todo = stmts.filter((st) => !ctx.done(st.id));
+
+  function reveal() {
+    const sc = ctx.score, ref = ctx.ref;
+    const cmp = (k, label) => h('span', null, `${label} `, h('b', { class: 'mono' }, sc?.[k] ?? '—'), ref?.[k] != null ? h('span', { class: 'dim mono' }, ` / brain ${ref[k]}`) : null);
+    const go = h('button', { class: 'btn go', type: 'button' }, todo.length ? `Debrief: ${todo.length} statement${todo.length > 1 ? 's' : ''} →` : ctx.next ? 'Next level →' : 'Back to the map');
+    go.addEventListener('click', () => (todo.length ? statement(0) : finish()));
+    const stay = h('button', { class: 'btn', type: 'button' }, 'Stay on this level');
+    stay.addEventListener('click', close);
+    fill(box,
+      h('div', { class: 'kicker ok' }, 'All tests passed'),
+      h('h2', null, level.reveal?.title || 'Solved'),
+      h('p', { class: 'reveal-text' }, level.reveal?.text || ''),
+      h('div', { class: 'score-line' }, cmp('cells', 'cells'), cmp('edges', 'synapses'), cmp('energy', 'energy')),
+      (level.unlocks || []).filter((id) => ctx.parts[id]).length ? h('div', { class: 'unlocks' }, h('span', { class: 'kicker' }, 'Unlocked'),
+        ...level.unlocks.filter((id) => ctx.parts[id]).map((id) => h('span', { class: 'chipline' }, glyphIcon(ctx.parts, id, 18), ctx.parts[id].name))) : null,
+      h('div', { class: 'actions' }, stay, go));
+    go.focus();
+  }
+
+  function statement(i) {
+    const st = todo[i];
+    const parts = String(st.text).split(/(\{\d+\})/);
+    const got = new Array(st.blanks.length).fill(false);
+    const nextBtn = h('button', { class: 'btn go', type: 'button', disabled: true }, i + 1 < todo.length ? 'Next statement →' : ctx.next ? 'Next level →' : 'Back to the map');
+    nextBtn.addEventListener('click', () => (i + 1 < todo.length ? statement(i + 1) : finish()));
+    const status = h('div', { class: 'stmt-status dim' }, 'Choose the words that complete it.');
+    const line = h('p', { class: 'stmt' }, ...parts.map((seg) => {
+      const m = seg.match(/^\{(\d+)\}$/);
+      if (!m) return seg;
+      const k = +m[1], blank = st.blanks[k];
+      const sel = h('select', { class: 'blank', 'data-blank': k }, h('option', { value: '', disabled: true, selected: true }, '…'), ...blank.options.map((o) => h('option', { value: o }, o)));
+      sel.addEventListener('change', () => {
+        if (sel.value === blank.answer) {
+          got[k] = true; sel.classList.add('right'); sel.disabled = true;
+          if (got.every(Boolean)) {
+            ctx.onComplete(st.id);
+            fill(status, h('span', { class: 'ok' }, 'Saved to your notebook ✓'));
+            nextBtn.disabled = false; nextBtn.focus();
+          }
+        } else {
+          sel.classList.remove('shake'); void sel.offsetWidth; sel.classList.add('shake');
+          setTimeout(() => { sel.value = ''; }, 320);
+        }
+      });
+      return sel;
+    }));
+    const skip = h('button', { class: 'btn', type: 'button' }, 'Later');
+    skip.addEventListener('click', close);
+    fill(box,
+      h('div', { class: 'kicker' }, `Debrief · ${i + 1} of ${todo.length}`),
+      h('h2', null, 'What did you just see?'),
+      line, status,
+      h('div', { class: 'actions' }, skip, nextBtn));
+    box.querySelector('select')?.focus();
+  }
+
+  function finish() { close(); if (ctx.next) ctx.onNext(); else ctx.onMap?.(); }
+
+  reveal();
+  return { close };
+}
+
+/** A completed statement as HTML, blanks highlighted. */
+export function filledStatement(st) {
+  const el = h('span', null);
+  const parts = String(st.text).split(/(\{\d+\})/);
+  for (const seg of parts) {
+    const m = seg.match(/^\{(\d+)\}$/);
+    el.append(m ? h('mark', null, st.blanks[+m[1]]?.answer ?? '___') : seg);
+  }
+  return el;
+}
+export { fillStatement };

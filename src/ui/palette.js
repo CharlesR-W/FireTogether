@@ -1,0 +1,136 @@
+// Left column: job card, house rules in force, parts palette and part cards.
+// ctx: { parts, level, chapters, build(), onPlace(type, clientXY), onToggleDrug(id), canvas, testStatus() }
+import { h, s, fill } from './dom.js';
+import { C, glyphIcon, tauText, shortName, receptorColour } from './theme.js';
+import { partCard, partColourClass } from './partcard.js';
+
+const PLACEABLE = new Set(['cell', 'population', 'modulator']);
+const SECTION = { cells: 'Cells', receptors: 'Synapses', channels: 'Channels', rules: 'Plasticity rules', drugs: 'Drugs' };
+
+export function renderLeft(col, ctx) {
+  const { level, parts } = ctx;
+  const jobTests = h('div', { class: 'tests-list' });
+  const job = h('section', { class: 'panel' },
+    h('h3', null, 'Job card', h('span', { class: 'sub' }, `· ${level.id} ${level.title}`)),
+    h('div', { class: 'job' }, h('span', { class: 'client' }, level.client), level.job),
+    jobTests);
+
+  const rules = h('section', { class: 'panel' }, h('h3', null, 'House rules'), houseRules(ctx));
+  const cardSlot = h('div', { class: 'pcard' });
+  const list = h('div', { class: 'list scroll' });
+  const partsPanel = h('section', { class: 'panel parts' }, list);
+  fill(col, job, rules, partsPanel);
+
+  let shown = null;
+  const setCard = (id) => {
+    shown = id;
+    for (const el of list.querySelectorAll('.part')) el.classList.toggle('sel', el.dataset.id === shown);
+    fill(cardSlot, shown ? partCard(parts, shown) : null);
+  };
+  const showCard = (id) => setCard(shown === id ? null : id);
+
+  function draw() {
+    fill(list);
+    const pal = level.palette || {};
+    const keys = ['cells', 'receptors', 'channels', 'rules', ...Object.keys(pal).filter((k) => !['cells', 'receptors', 'channels', 'rules', 'drugs', 'max', 'stp', 'delays'].includes(k) && Array.isArray(pal[k])), 'drugs'];
+    for (const k of keys) {
+      const ids = (pal[k] || []).filter((id) => typeof id === 'string');
+      if (!ids.length) continue;
+      const head = h('div', { class: 'h3' }, SECTION[k] || k, k === 'receptors' ? h('span', { class: 'sub' }, '(decay over 250 ms)') : null,
+        k === 'drugs' ? h('span', { class: 'sub' }, '(act everywhere)') : null);
+      list.append(head);
+      for (const id of ids) list.append(item(k, id));
+      if (k === 'receptors' && pal.stp) list.append(h('div', { class: 'help' }, 'Synapses may be set to depress or facilitate.'));
+    }
+    list.append(cardSlot);
+    list.append(h('div', { class: 'help' }, 'Drag a part onto the canvas. Drag from a cell’s small handle to another cell to make a synapse. Click a part for its card.'));
+    if (shown) setCard(shown);
+  }
+
+  function item(section, id) {
+    const p = parts[id] || { name: id };
+    const cls = partColourClass(parts, id);
+    if (section === 'drugs') {
+      const on = (ctx.build().drugs || []).includes(id);
+      const el = h('div', { class: `part toggle${on ? ' on' : ''}`, 'data-id': id, title: 'Click to give or withdraw' },
+        h('span', { class: 'box' }), h('div', { class: 't' }, h('b', { class: 'mod' }, p.name), h('span', null, p.blurb || '')), h('span', { class: 'tau' }, tauText(p)));
+      el.addEventListener('click', () => { ctx.onToggleDrug(id); setCard(id); });
+      return el;
+    }
+    if (p.kind === 'receptor') {
+      const el = h('div', { class: 'part rec', 'data-id': id },
+        h('div', { class: 't' }, h('b', { class: `n ${cls}` }, `${shortName(p)} ${tauText(p)}`), h('span', null, p.blurb || '')),
+        decayCurve(p));
+      el.addEventListener('click', () => showCard(id));
+      return el;
+    }
+    const placeable = PLACEABLE.has(p.kind) && section !== 'channels' && section !== 'rules';
+    const el = h('div', { class: `part${placeable ? ' drag' : ''}`, 'data-id': id, 'data-part': id },
+      placeable ? glyphIcon(parts, id, 24) : null,
+      h('div', { class: 't' }, h('b', { class: cls }, p.name || id), h('span', null, p.blurb || '')),
+      p.tau != null && !placeable ? h('span', { class: 'tau' }, tauText(p)) : null);
+    if (placeable) dragToPlace(el, id, ctx, () => showCard(id));
+    else el.addEventListener('click', () => showCard(id));
+    return el;
+  }
+
+  draw();
+  return {
+    redraw: draw,
+    setTestStatus(statuses) {
+      fill(jobTests, ...level.tests.map((t, i) => h('span', { class: statuses?.[i] ?? '' }, t.name)));
+    },
+  };
+}
+
+function houseRules(ctx) {
+  const n = ctx.level.chapterN;
+  const chs = ctx.chapters.filter((c) => c.chapter?.rule && (n == null || c.chapter.n <= n));
+  if (!chs.length) return h('div', { class: 'dim', style: { fontSize: '12px' } }, 'None yet.');
+  return h('div', { class: 'rules' }, ...chs.map((c) => {
+    const el = h('div', { class: `rule${c.chapter.n === n ? ' new' : ''}`, title: c.chapter.rule }, h('span', { class: 'n' }, c.chapter.n), c.chapter.rule);
+    el.addEventListener('click', () => el.classList.toggle('open'));
+    return el;
+  }));
+}
+
+/** Tiny decay curve exp(-t/tau) over a fixed 250 ms window. */
+function decayCurve(p) {
+  const w = 76, hh = 22, col = receptorColour(p);
+  const svg = s('svg', { width: w, height: hh, class: 'icon' });
+  svg.append(s('line', { x1: 0, y1: hh - 1, x2: w, y2: hh - 1, stroke: C.line }));
+  if (p.tau == null) return svg;
+  const pts = [`0,${hh - 1}`];
+  for (let i = 0; i <= 40; i++) {
+    const t = (i / 40) * 250;
+    pts.push(`${((i / 40) * w).toFixed(1)},${(hh - 1 - (hh - 3) * Math.exp(-t / p.tau)).toFixed(1)}`);
+  }
+  svg.append(s('polyline', { points: pts.join(' '), fill: 'none', stroke: col, 'stroke-width': 1.6 }));
+  return svg;
+}
+
+/** Pointer-drag a palette part onto the canvas; a plain click calls onClick. */
+function dragToPlace(el, type, ctx, onClick) {
+  el.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    const x0 = ev.clientX, y0 = ev.clientY;
+    let floating = null;
+    const move = (e) => {
+      if (!floating && Math.hypot(e.clientX - x0, e.clientY - y0) < 4) return;
+      if (!floating) { floating = glyphIcon(ctx.parts, type, 26); Object.assign(floating.style, { position: 'fixed', pointerEvents: 'none', zIndex: 40, opacity: 0.85 }); document.body.append(floating); }
+      floating.style.left = `${e.clientX - 13}px`; floating.style.top = `${e.clientY - 13}px`;
+      const over = ctx.canvas().toCanvas({ x: e.clientX, y: e.clientY });
+      floating.style.visibility = over ? 'hidden' : 'visible';
+      ctx.canvas().showGhost(type, over ? { x: e.clientX, y: e.clientY } : null);
+    };
+    const up = (e) => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+      ctx.canvas().showGhost(null);
+      if (!floating) { onClick(); return; }
+      floating.remove();
+      ctx.onPlace(type, { x: e.clientX, y: e.clientY });
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  });
+}

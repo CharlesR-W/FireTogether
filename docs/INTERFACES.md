@@ -15,6 +15,7 @@ src/engine/parts/*.js      part definitions (data + display text), merged by par
 src/engine/spiking.js      spiking simulator (chapters 1-4)
 src/engine/rate.js         population-rate simulator (chapters 5-6)
 src/engine/measure.js      pure functions over results (rates, frequency, bursts...)
+src/engine/measure-rate.js pure functions over rate-engine results (merged into `m` by run.js)
 src/engine/rng.js          seeded random numbers
 src/engine/index.js        simulate(build, stimulus, opts): dispatches on opts.engine
 src/game/validate.js       house rules and palette limits: validate(level, build)
@@ -50,6 +51,10 @@ part's parameters and its player-facing text. Common fields:
 }
 ```
 
+Populations (`kind: 'population'`) and drugs (`kind: 'drug'`, `params: {
+class, targets, potency }`) document their params at the top of
+`parts/populations.js` and `parts/drugs.js`.
+
 Cells are presets: base membrane parameters plus a list of channels
 (`params.channels: ['kca']`). A level can allow the player to edit a cell's
 channel list (chapter 1). A receptor can be used on an edge only if its
@@ -66,13 +71,16 @@ build = {
       channels: ['kca'],          // optional override of the preset's channels
       opts: {},                   // optional, part-specific (e.g. { homeo: true })
       fixed: true, port: 'out',   // level-placed nodes: cannot be deleted; tests address them by port
+      sealed: 'out',              // optional on level-placed nodes: true | 'in' | 'out' - takes no new
+                                  // synapses (both / incoming / outgoing)
       label: 'motor L' }          // optional canvas label
   ],
   edges: [
     { id: 'e1', from: 'n1', to: 'n3', receptor: 'ampa', strength: 2,   // 1 | 2 | 3
       stp: 'none' | 'dep' | 'fac',   // short-term plasticity, default 'none'
       rule: 'none' | 'hebb' | ...,   // long-term plasticity rule id, default 'none'
-      delay: 1 }                     // ms, default 1
+      delay: 1,                      // ms, default 1
+      fixed: true }                  // optional on level-placed edges: cannot be removed or changed
   ],
   drugs: ['ssri'],                // chapter 6: systemic drugs in force
 }
@@ -84,7 +92,21 @@ Special node types (kind `cell` in the registry so the canvas can draw them):
 - `current`: an electrode injecting current into the node it is wired to (edge
   `receptor: 'inject'`). Used in chapter 1.
 
+Spiking node `opts` (all optional): `bias` (constant current, rheobase units), `noise`
+(0..1), `homeo: true` and `targetHz` (homeostatic scaling), `editable` (player may edit
+channels), `transmitter` (input nodes). See the spiking.js header.
+
 Coordinates are canvas pixels in a 760 × 360 logical space.
+
+Rate engine (chapters 5-6) extras, all optional (full list in the header of
+`src/engine/rate.js`):
+- `node.opts`: `units` (n parallel channels or pattern elements), `loss`
+  (0..1 of the population lost), `express` (extra modulatory receptors),
+  `base` (tonic Hz override); for `input` nodes `ref`, `norm`, `transmitter`.
+- edge fields: `map` (`'topo' | 'all' | 'random'`, how units connect; default
+  topo between equal unit counts, else all), `p` (random map density), `w0`,
+  `eta` (multiplier on the rule's rate), `adapt`.
+- `build.drugs` entries are drug part ids (dose 1).
 
 ## 4. Engine
 
@@ -101,10 +123,20 @@ stimulus = {
     B: { kind: 'poisson', hz: 40, start: 0, end: 500 },      // seeded
     C: { kind: 'regular', hz: 100, start: 50, end: 250 },
     I: { kind: 'current', amp: 1.5, start: 100, end: 400 },  // for 'current' nodes; amp in rheobase units
-    R: { kind: 'rate', points: [[0, 0], [100, 20], [400, 20]] }  // rate engine: piecewise-linear Hz
+    R: { kind: 'rate', points: [[0, 0], [100, 20], [400, 20]] }, // rate engine: piecewise-linear Hz
+    // spiking engine also (see its header):
+    D: { kind: 'drive', hz: 800 },                    // independent Poisson train per outgoing edge
+    E: { kind: 'bursts', every: 100, n: 3, hz: 200 }, // n spikes at hz, every `every` ms
+    S: { kind: 'steps', steps: [[0, 100, 1.2], [200, 300, -1]] },  // currents, rheobase units
+    Q: { kind: 'ramp', start: 0, end: 1000, from: 0, to: 3 },
+    M: [spec, spec],                                  // an array adds its specs
+    // spike kinds addressed to a real cell (by port or id) force it to spike then;
+    // current kinds addressed to a real cell inject directly
   },
   noise: 0,                            // optional seeded background noise, 0..1
-  train: { ... }                       // optional, engine-specific (plasticity phases); see spiking.js header
+  train: { ... },                      // optional, engine-specific (plasticity phases); see spiking.js header
+  learn: true                          // optional (spiking): plasticity during the test phase. Default:
+                                       // true without train, false with train
 }
 
 result = {
@@ -115,11 +147,28 @@ result = {
       v: Float32Array,                 // spiking: membrane potential (mV) sampled on t
       rate: Float32Array } },          // rate engine: Hz on t (spiking engine may also fill a smoothed rate)
   edges: { [id]: { w: Float32Array, wt: Float32Array } },  // plastic edges: weight over time (wt = its sample times)
+                                       // spiking: every edge also has w0 (start) and wEnd (end weight)
   mods: { [name]: Float32Array },      // broadcast modulator levels on t
-  flags: { runaway: boolean, ... },    // engine-detected pathologies
+  flags: { runaway: boolean, ... },    // engine-detected pathologies; spiking also: runawayAt,
+                                       // silent, saturated, maxExcHz (see its header)
   energy: number                       // total spikes (spiking) or integrated rate (rate engine)
 }
 ```
+
+Rate engine extras (header of `src/engine/rate.js`): input kinds `'const'`
+and `'pattern'`, and `on: [unit]` / `mask: [factor per unit]` on any input;
+stimulus `settle` (ms run before t = 0, default 1500), `init`, `drugs`
+(schedules, overriding `build.drugs`), `learn` (plasticity windows), `train`,
+and `days` / `step` for the slow clock (multi-day protocols; times then in ms
+of simulated days, `result.tDays` in days). Result extras: `nodes[id].units`
+(per-unit rate), `nodes[id].level` (transmitter level of a releasing nucleus),
+`edges[id].final` and `.pairs` (plastic edges), `flags.runaway`,
+`runawayNodes`, `silent`, `silentNodes`, `unstable`.
+
+`src/engine/measure-rate.js` adds rate helpers: `hz`, `unitHz`, `peakHz`,
+`level`, `modMean`, `hzDays`, `levelDays`, `cosine`, `activeUnits`, `flips`,
+`released`, `finalWeights`, `runaway`, `silent`. Its names must not clash with
+`measure.js`, since run.js merges the two.
 
 Each engine file starts with a header comment documenting its model, units,
 defaults, and every optional field it reads. Level authors rely on that header.
@@ -127,7 +176,9 @@ defaults, and every optional field it reads. Level authors rely on that header.
 `src/engine/measure.js` holds pure helpers used by level checks, for example
 `count(result, id, t0, t1)`, `rate(...)`, `firstSpike(...)`, `dominantHz(...)`,
 `bursts(...)`, `synchrony(...)`, `alternation(...)`, `meanRate(...)`. Add what
-you need; keep them general and tested.
+you need; keep them general and tested. For rhythms in short runs prefer
+`rhythm(result, ids, t0, t1)` -> `{ hz, cv, volleys, perSec }` (volley intervals) over
+`dominantHz`, which is unreliable on 1 s runs.
 
 ## 5. Level
 
@@ -142,9 +193,11 @@ you need; keep them general and tested.
     cells: ['pyr', 'pv', 'som'],     // part ids the player may place
     receptors: ['ampa', 'nmda', 'gabaa', 'gabab'],
     channels: [],                    // if non-empty, the player may edit channels on cells where node.opts.editable
-    stp: false, rules: [], delays: [], drugs: [],
-    max: { cells: 8, edges: 24 }
+    stp: false, rules: [], delays: [], drugs: [],    // stp: false | true | ['dep', 'fac']
+    max: { cells: 8, edges: 24 },
+    strength: 1                      // optional: the fixed strength under the 'weights' rule
   },
+  rules: ['inputs-excite'],          // optional per-level house rules (see §6)
   start: build,                      // fixed nodes (inputs, outputs) and anything pre-wired
   tests: [
     { name: 'drive low',
@@ -170,7 +223,8 @@ you need; keep them general and tested.
   ],
   // Used by tests and tools, never shown to the player:
   reference: build,                  // a full passing build (the canonical answer)
-  wrong: [ { name: 'excitation only', build, failId: 'runaway' } ]   // the telling failures
+  wrong: [ { name: 'excitation only', build, failId: 'runaway' } ]   // the telling failures:
+                                     // each must validate, and at least one test must fail with failId
 }
 ```
 
@@ -184,7 +238,7 @@ what happened and points at the missing idea without naming the answer.
 import { runLevel } from './src/game/run.js';
 const out = runLevel(level, build);
 // { errors: [{ rule: 'dale', text }],     // from validate(); if any, tests are not run
-//   tests: [{ name, pass, readouts, fail, result }],
+//   tests: [{ name, pass, readouts, fail, result, ms }],
 //   pass: boolean,
 //   score: { cells, edges, energy } }     // player-placed parts only
 ```
@@ -192,6 +246,15 @@ const out = runLevel(level, build);
 `validate(level, build)` enforces: only palette parts, limits, fixed nodes
 intact, Dale's principle, and any per-level rule in `level.rules` (array of
 rule ids implemented in validate.js, e.g. `'inputs-excite'`).
+
+Also in run.js: `runTest(level, test, build)` runs one test (same shape as an entry of
+`out.tests`), `portsOf(build)`, and `m` (= `{ ...measure, ...measureRate }`, the object
+checks receive). A check gets `{ m, ports, build, level, test }`; a check that throws fails
+with `fail.id: 'error'`. `test.seed` (default 1) and `test.opts` pass to `simulate`.
+Per-level rule ids: `'inputs-excite'` (input lines only excite), `'weights'` (every new
+synapse has `palette.strength`; plasticity sets the weights), or a function
+`(level, build) => error | error[] | null`. `scripts/enumerate.mjs <id>` brute-forces small
+builds to show how many pass and the cheapest.
 
 ## 7. Interface hooks
 
@@ -210,5 +273,8 @@ Save: `localStorage['firetogether.v1']` =
 
 `test/levels.test.js` runs over all levels generically: the palette ids exist,
 `reference` validates and passes every test, each `wrong[i]` validates and
-fails with `failId`, notebook answers are among their options, and `start` is
+fails with `failId` (some test fails with that id), notebook answers are among their options, and `start` is
 contained in `reference`. Authors only need to fill in the level data.
+It also checks: required fields, `start` validates, notebook `{n}` holes match
+`blanks`, `scope.show` names real nodes or ports, and common American spellings
+in player text.
