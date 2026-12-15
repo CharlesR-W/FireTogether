@@ -1,11 +1,183 @@
-// Chapter 6 levels (rate engine). See docs/INTERFACES.md §5 and the header of
-// src/engine/rate.js.
+// Chapter 6 levels (rate engine): modulators and drugs. See docs/INTERFACES.md
+// §5 and the header of src/engine/rate.js.
 //
-// 6-2 "Not enough dopamine" is the proof level for drugs. The basal ganglia from
-// 5-3 are given whole, but 85 % of the dopamine cells are lost (snc opts.loss),
-// so close bids jam. The player's only parts are drugs. Tuned numbers (bids
-// 10/15/20 and reorderings; winner's thalamus Hz, 500-800 ms; dopamine = mean
-// level, normal 1.0; the healthy circuit gives 15 Hz):
+// The circuit is mostly given and something is wrong with it. The player's parts
+// are modulatory projections (which nucleus, which slow receptor) and drugs, each
+// of a mechanism class acting on a target. A drug acts everywhere its target
+// exists, so most levels carry a side-effect test.
+//
+//   6-1 The switch that holds   sleep/wake flip-flop; orexin stabilises waking
+//   6-2 Not enough dopamine     Parkinson's disease: precursor, enzyme, releaser
+//   6-3 A storm in the cortex   GABA-A modulator (sedation) vs use-dependent Na block
+//   6-4 The dose that stops working  tolerance, withdrawal, and a blocker's rebound
+//   6-5 The cell that listens to itself  SSRI and the 5-HT1A autoreceptor, over weeks
+//   6-6 Sleep pressure          adenosine pushes the switch; caffeine blocks it
+//   6-7 One target, many places  a D2 blocker's wanted and unwanted effects
+//
+// Tuning notes are next to each level. Levels 6-4 to 6-7 run on the slow clock
+// (stimulus.days), so their scope axis is in days.
+
+import { bgTiles, bgEdges, bgTests, BIDS_WINDOW } from './ch5.js';
+
+const tile = (id, type, x, y, label, extra = {}) => ({ id, type, x, y, fixed: true, port: id, label, ...extra });
+const syn = (from, to, receptor, strength, extra = {}) => ({ id: `${from}-${to}-${receptor}`, from, to, receptor, strength, stp: 'none', rule: 'none', delay: 1, ...extra });
+const fix = (edges) => edges.map((e) => ({ ...e, fixed: true }));
+const C = (hz, start = 0, end = 1e12) => ({ kind: 'const', hz, start, end });
+const r1 = (x) => Math.round(x * 10) / 10;
+const pct = (x) => `${Math.round(x * 100)} %`;
+
+// ===========================================================================
+// 6-1 The switch that holds (sleep/wake flip-flop, and orexin)
+//
+// Given: the sleep nucleus inhibits the arousal nucleus (VLPO -| LC, GABA-A 3).
+// The player adds the return arm (LC -| VLPO through the a2 autoreceptor-type
+// receptor, strength 3) and the orexin arm (orexin -> LC through ox, strength 3,
+// plus VLPO -| orexin so that sleep can still happen).
+// Tuned (bases overridden so both states read clearly on the scope: VLPO 8 Hz,
+// LC 4 Hz; LC/VLPO Hz in the last second, noise 0.8, 30 s runs):
+//   reference (a2 3, ox 3, vlpo->orx 1-3)  wake 8.9/0.0  sleep 0.0/8.0  flips 0-1
+//   no return arm (or alpha1, or a2 1-2)   both states collapse to sleep
+//   no orexin                              wake 1.7/4.4 under noise, flips 4-9
+//   orexin at strength 2                   bistable but flips 5-13
+//   orexin 3 but orexin cells not silenced sleep state lost (lc 8.9 when asleep)
+
+const SLEEP_TILES = [
+  tile('orx', 'orexin', 150, 80, 'orexin cells'),
+  tile('lc', 'lc', 560, 110, 'locus coeruleus', { opts: { base: 4 } }),
+  tile('vlpo', 'vlpo', 330, 270, 'VLPO (sleep-on)', { opts: { base: 8 } }),
+];
+const sleepGiven = () => fix([syn('vlpo', 'lc', 'gabaa', 3)]);
+const sleepBuild = (edges) => ({ nodes: SLEEP_TILES, edges: [...sleepGiven(), ...edges], drugs: [] });
+const SLEEP_ARMS = ({ a2 = 3, ox = 3, vo = 2 } = {}) => [
+  ...(a2 ? [syn('lc', 'vlpo', 'alpha2', a2)] : []),
+  ...(ox ? [syn('orx', 'lc', 'ox', ox)] : []),
+  ...(vo ? [syn('vlpo', 'orx', 'gabaa', vo)] : []),
+];
+const SLEEP_SCOPE = { show: ['lc', 'vlpo', 'orx'], mode: 'rate' };
+const NOISY = 30000;
+
+const stateCheck = (want) => (r, { m, ports }) => {
+  const [t0, t1] = [3000, 4000];
+  const lc = m.hz(r, ports.lc, t0, t1), vlpo = m.hz(r, ports.vlpo, t0, t1), orx = m.hz(r, ports.orx, t0, t1);
+  const awake = lc > 1.5 && vlpo < 2, asleep = vlpo > 4 && lc < 1;
+  const orexinRight = want === 'wake' ? orx > 1.5 : true;
+  const ok = (want === 'wake' ? awake : asleep) && orexinRight;
+  const readouts = [
+    { label: 'started', value: want === 'wake' ? 'awake' : 'asleep', ok: true },
+    { label: 'arousal (LC)', value: `${r1(lc)} Hz`, ok },
+    { label: 'sleep-on (VLPO)', value: `${r1(vlpo)} Hz`, ok },
+    { label: 'orexin', value: `${r1(orx)} Hz`, ok: orexinRight },
+    { label: 'state at the end', value: awake ? 'awake' : asleep ? 'asleep' : 'neither', ok },
+  ];
+  let fail = null;
+  if (want === 'wake' && !awake) fail = { id: 'no-wake', text: 'It began awake and drifted off anyway. Nothing stops the sleep-on cells, so they win from any starting point: a switch needs both sides to push back.' };
+  else if (want === 'sleep' && !asleep) fail = { id: 'wont-sleep', text: 'It began asleep and woke up by itself. Something is holding arousal up even while the sleep-on cells fire, so this state cannot last.' };
+  else if (!orexinRight) fail = { id: 'orexin-off', text: `The two states hold, but the orexin cells are nearly silent while awake (${r1(orx)} Hz). In the brain they fire throughout waking and stop in sleep: they are on the arousal side of the switch.` };
+  return { pass: !fail, readouts, fail };
+};
+
+const flickerCheck = (startAwake) => (r, { m, ports }) => {
+  const n = m.flips(r, ports.lc, ports.vlpo, 0, NOISY, { bin: 500, margin: 1 });
+  const ok = n <= 2;
+  return {
+    pass: ok,
+    readouts: [
+      { label: 'started', value: startAwake ? 'awake' : 'asleep', ok: true },
+      { label: 'switches', value: `${n} in 30 s`, ok },
+      { label: 'arousal (LC)', value: `${r1(m.hz(r, ports.lc))} Hz mean`, ok: true },
+    ],
+    fail: ok ? null : { id: 'flicker', text: `The state changed ${n} times in half a minute. Both states hold when nothing disturbs them, but noise is enough to tip the switch: it needs something that leans on one side and holds it there.` },
+  };
+};
+
+const switchHolds = {
+  id: '6-1',
+  title: 'The switch that holds',
+  engine: 'rate',
+  client: 'Hypothalamus, sleep medicine clinic',
+  job: 'The sleep-on cells of the VLPO already inhibit the arousal cells. Finish the switch so that waking and sleep are each states the brain can stay in: started awake it stays awake, started asleep it stays asleep, and a noisy half-hour does not throw it back and forth. The orexin cells, as in the brain, must be firing throughout waking.',
+  palette: {
+    cells: [],
+    receptors: ['alpha1', 'alpha2', 'ox', 'gabaa'],
+    channels: [],
+    stp: false, rules: [], delays: [], drugs: [],
+    max: { cells: 0, edges: 4 },
+  },
+  rules: [],
+  start: sleepBuild([]),
+  tests: [
+    { name: 'started awake', stimulus: { duration: 4000, init: { lc: 40, vlpo: 0, orx: 20 } }, check: stateCheck('wake'), scope: SLEEP_SCOPE },
+    { name: 'started asleep', stimulus: { duration: 4000, init: { lc: 0, vlpo: 60, orx: 0 } }, check: stateCheck('sleep'), scope: SLEEP_SCOPE },
+    { name: 'a noisy day', stimulus: { duration: NOISY, noise: 0.8, init: { lc: 40, vlpo: 0, orx: 20 } }, check: flickerCheck(true), scope: { ...SLEEP_SCOPE, window: [0, NOISY] }, opts: { sample: 10 } },
+    { name: 'a noisy night', stimulus: { duration: NOISY, noise: 0.8, init: { lc: 0, vlpo: 60, orx: 0 } }, check: flickerCheck(false), scope: { ...SLEEP_SCOPE, window: [0, NOISY] }, opts: { sample: 10 } },
+  ],
+  view: null,
+  hints: [
+    'One-way inhibition gives one state, not two. Let the arousal cells answer: noradrenaline reaches the VLPO, and one of its two receptors quietens a cell. Then find something that leans on the arousal side to stop the switch wobbling.',
+    'Mutual inhibition makes a flip-flop: whichever side is ahead holds the other down. Orexin cells excite the arousal side and keep it there. But if nothing ever quietens the orexin cells, sleep becomes impossible.',
+  ],
+  reveal: {
+    title: 'How the brain does it: the sleep switch',
+    text: 'Sleep-promoting cells of the ventrolateral preoptic nucleus and the arousal nuclei (locus coeruleus for noradrenaline, raphe for serotonin, tuberomammillary nucleus for histamine) inhibit each other, so the brain sits in waking or in sleep and crosses between them quickly: Saper called it a flip-flop. The orexin cells of the lateral hypothalamus lean on the arousal side and keep waking stable, and the VLPO quietens them in turn, so sleep is still possible. People who lose those few thousand orexin cells have narcolepsy, and dogs with a broken orexin receptor gene showed why in 1999. Here each nucleus is one tile; in the brain each is a few tens of thousands of cells with its own transmitter.',
+  },
+  unlocks: ['vlpo', 'lc', 'orexin', 'alpha1', 'alpha2', 'ox'],
+  notebook: [
+    { id: '6-1-a',
+      text: 'Waking and sleep are each stable because the two sets of cells {0} each other.',
+      blanks: [{ answer: 'inhibit', options: ['inhibit', 'excite', 'ignore'] }],
+      card: { q: 'What circuit makes sleep and waking two stable states?', a: 'Mutual inhibition between sleep-on (VLPO) and arousal nuclei: a flip-flop' } },
+    { id: '6-1-b',
+      text: 'Orexin cells hold waking steady by {0} the arousal cells, and the sleep-on cells {1} the orexin cells.',
+      blanks: [
+        { answer: 'exciting', options: ['exciting', 'inhibiting'] },
+        { answer: 'quieten', options: ['quieten', 'excite'] },
+      ],
+      card: { q: 'What do orexin cells do in the sleep switch, and what happens when they are lost?', a: 'They excite the arousal side so waking holds; losing them causes narcolepsy' } },
+    { id: '6-1-c',
+      text: 'A modulatory receptor passes its effect on over about {0}, a fast synapse over about {1}.',
+      blanks: [
+        { answer: 'a second', options: ['a second', 'a millisecond', 'a minute'] },
+        { answer: 'ten milliseconds', options: ['ten milliseconds', 'ten seconds', 'ten minutes'] },
+      ],
+      card: { q: 'How fast is a metabotropic (G-protein) receptor compared with an ionotropic one?', a: 'Hundreds of ms to seconds, against ~1-10 ms: it is a second messenger, not a channel' } },
+    { id: '6-1-d',
+      text: 'Noradrenaline for the brain comes from the {0}.',
+      blanks: [{ answer: 'locus coeruleus', options: ['locus coeruleus', 'raphe nuclei', 'substantia nigra'] }],
+      card: { q: 'Where do the brain\'s noradrenaline cells live, and how many are there?', a: 'Locus coeruleus, in the pons: about 30,000 cells projecting almost brain-wide' } },
+  ],
+  experiment: {
+    id: '6-1-x',
+    question: 'Take the orexin cells away, as narcolepsy does, and watch the same noisy day.',
+    options: ['sleep for the whole day', 'waking for the whole day', 'waking and sleep alternating at random'], answer: 2,
+    build: sleepBuild(SLEEP_ARMS({ ox: 0, vo: 0 })),
+    test: 2,
+    readout(r, { m, ports }) {
+      return [{ label: 'switches', value: `${m.flips(r, ports.lc, ports.vlpo, 0, NOISY, { bin: 500, margin: 1 })} in 30 s` },
+        { label: 'arousal (LC)', value: `${r1(m.hz(r, ports.lc))} Hz mean` }];
+    },
+    after: 'Without orexin both states still exist, but nothing keeps the switch on one side: it falls over at the slightest push, in both directions. That is narcolepsy, which is why it brings sudden sleep by day and broken sleep by night.',
+    card: { q: 'Why does losing orexin cells cause sudden sleep by day and broken sleep at night?', a: 'The sleep/wake flip-flop loses its stabiliser, so it flips at random in both directions' },
+    label: 'orexin cells lost',
+  },
+  reference: sleepBuild(SLEEP_ARMS()),
+  wrong: [
+    { name: 'one-way inhibition only', build: sleepBuild(SLEEP_ARMS({ a2: 0, ox: 0, vo: 0 })), failId: 'no-wake' },
+    { name: 'the return arm excites instead', build: sleepBuild([syn('lc', 'vlpo', 'alpha1', 3), ...SLEEP_ARMS({ a2: 0 })]), failId: 'no-wake' },
+    { name: 'right idea, too weak', build: sleepBuild(SLEEP_ARMS({ a2: 2 })), failId: 'no-wake' },
+    { name: 'mutual inhibition, no orexin', build: sleepBuild(SLEEP_ARMS({ ox: 0, vo: 0 })), failId: 'flicker' },
+    { name: 'orexin too weak to hold it', build: sleepBuild(SLEEP_ARMS({ ox: 2 })), failId: 'flicker' },
+    { name: 'orexin cells never quietened', build: sleepBuild(SLEEP_ARMS({ vo: 0 })), failId: 'wont-sleep' },
+    { name: 'orexin on the sleep side', build: sleepBuild([syn('orx', 'vlpo', 'ox', 1), syn('lc', 'orx', 'alpha2', 3), syn('lc', 'vlpo', 'alpha2', 3)]), failId: 'orexin-off' },
+  ],
+};
+
+// ===========================================================================
+// 6-2 Not enough dopamine (the proof level for drugs)
+//
+// The basal ganglia of chapter 5 are given whole, but 85 % of the dopamine cells
+// are lost (snc opts.loss), so close bids jam. The player's only parts are drugs.
+// Tuned numbers (bids 10/15/20 and reorderings; winner's thalamus Hz, 500-800 ms;
+// dopamine = mean level, normal 1.0; the healthy circuit gives 15 Hz):
 //   no drug              nothing released        dopamine 0.15   'jammed'
 //   levodopa             one channel, ~10 Hz     dopamine 0.45   pass (reference)
 //   levodopa + MAO-B     one channel, ~15 Hz     dopamine 0.81   pass
@@ -16,23 +188,26 @@
 // Not in the palette: the D2 agonist alone does not rescue this circuit in the
 // rate engine (D1 cells still lack dopamine), unlike in the clinic.
 
-import { bgTiles, bgEdges, bgTests } from './ch5.js';
-
 // Close bids: with normal dopamine these select cleanly; with 85 % loss they jam.
 // (Widely spaced bids, as in 5-3, still get through at 15 % dopamine.)
-const TESTS = [
+const BG_TESTS_6 = [
   ['no bids', [0, 0, 0], -1],
   ['three close bids', [10, 15, 20], 2],
   ['three close bids, reordered', [20, 10, 15], 0],
   ['three close bids, reordered again', [15, 20, 10], 1],
 ];
 
-const start = { nodes: bgTiles({ loss: 0.85 }), edges: bgEdges(true) };
-const dosed = (...drugs) => ({ ...structuredClone(start), drugs });
+// The chapter-5 tiles, spread over the canvas for this chapter's layout.
+const BG_XY = { ctx: [60, 170], snc: [150, 300], d1: [250, 60], d2: [255, 215], stn: [430, 130], gpe: [425, 295], gpi: [595, 65], thal: [700, 190] };
+const bg6Tiles = (sncOpts) => bgTiles(sncOpts).map((n) => ({ ...n, x: BG_XY[n.id][0], y: BG_XY[n.id][1] }));
+
+const sick = { nodes: bg6Tiles({ loss: 0.85 }), edges: bgEdges(true) };
+const dosed = (...drugs) => ({ ...structuredClone(sick), drugs });
+const healthy = { nodes: bg6Tiles(), edges: bgEdges(true), drugs: [] };
 
 const dopamineReadout = (r, m) => {
-  const da = m.modMean(r, 'da', 500, 800);
-  return [{ label: 'dopamine', value: `${Math.round(da * 100)} % of normal`, ok: true }];
+  const da = m.modMean(r, 'da', ...BIDS_WINDOW);
+  return [{ label: 'dopamine', value: `${pct(da)} of normal`, ok: true }];
 };
 
 const notEnough = {
@@ -50,8 +225,8 @@ const notEnough = {
     max: { cells: 0, edges: 0 },
   },
   rules: [],
-  start,
-  tests: bgTests(dopamineReadout, TESTS),
+  start: sick,
+  tests: bgTests(dopamineReadout, BG_TESTS_6),
   view: null,
   hints: [
     'The wiring is fine. What is missing is dopamine. Which drugs leave the striatum with more of it?',
@@ -79,7 +254,25 @@ const notEnough = {
       text: 'A dopamine releaser gives too much, and {0} action gets through.',
       blanks: [{ answer: 'more than one', options: ['more than one', 'no'] }],
       card: { q: 'What goes wrong in the basal ganglia with too much dopamine?', a: 'Weaker bids are released too: unwanted movements (dyskinesia)' } },
+    { id: '6-2-e',
+      text: 'The dopamine cells for the dorsal striatum sit in the {0}.',
+      blanks: [{ answer: 'substantia nigra', options: ['substantia nigra', 'raphe nuclei', 'locus coeruleus'] }],
+      card: { q: 'Where do the brain\'s dopamine cells live, and where do they project?', a: 'Midbrain: substantia nigra compacta to the dorsal striatum, VTA to accumbens and cortex' } },
   ],
+  experiment: {
+    id: '6-2-x',
+    question: 'Put the dopamine cells back (no drug, no cell loss) and bid 10, 15 and 20 again. The weakest bid, action 1…',
+    options: ['gets through as well', 'is held back', 'releases every action'], answer: 1,
+    build: healthy,
+    test: 1,
+    readout(r, { m, ports }) {
+      return [{ label: 'thalamus', value: `${m.unitHz(r, ports.thal, ...BIDS_WINDOW).map((v) => Math.round(v)).join(' / ')} Hz` },
+        { label: 'dopamine', value: `${pct(m.modMean(r, 'da', ...BIDS_WINDOW))} of normal` }];
+    },
+    after: 'With its dopamine the same circuit separates bids that differ by only a quarter: the winner comes through at about 15 Hz and the losers stay under 1 Hz. Dopamine is not the signal to move; it sets how readily the striatum answers cortex at all.',
+    card: { q: 'What does dopamine do to the striatum\'s response to cortex?', a: 'It sets the gain: D1 cells respond more, D2 cells less, so bids separate instead of jamming' },
+    label: 'dopamine cells intact',
+  },
   reference: dosed('levodopa'),
   wrong: [
     { name: 'no drug', build: dosed(), failId: 'jammed' },
@@ -89,12 +282,427 @@ const notEnough = {
   ],
 };
 
+// ===========================================================================
+// 6-3 A storm in the cortex (use-dependence)
+//
+// Two patches of cortex, each with recurrent NMDA excitation and its own
+// inhibitory cells. The focus has lost some of its inhibition (gabaa 1 instead
+// of 2), so a strong input sends it to the ceiling. The healthy patch is the
+// side-effect test: the drug reaches it too.
+// Tuned (focus peak in 3 s; healthy patch Hz during a 12 Hz input):
+//   no drug                     peak 136   healthy 11.8   'storm'
+//   GABA-A modulator (benzo)    peak  60   healthy  5.5   stops it, 'sedated'
+//   sodium-channel blocker      peak  29   healthy 13.5   pass (reference)
+//   cholinesterase inhibitor    peak 148   healthy 12.7   'storm' (worse)
+//   H1 antagonist               peak 136   healthy 11.8   'storm' (no target)
+
+const STORM_TILES = [
+  tile('in1', 'input', 55, 120, 'input to the focus', { sealed: 'in' }),
+  tile('ctxA', 'ctxE', 230, 70, 'the focus', { sealed: true }),
+  tile('pvA', 'ctxI', 230, 210, 'its inhibitory cells', { sealed: true }),
+  tile('in2', 'input', 400, 300, 'ordinary input', { sealed: 'in' }),
+  tile('ctxB', 'ctxE', 600, 70, 'cortex nearby', { sealed: true }),
+  tile('pvB', 'ctxI', 600, 210, 'its inhibitory cells', { sealed: true }),
+  tile('bf', 'bf', 90, 300, 'basal forebrain (ACh)', { sealed: true }),
+];
+const stormBuild = (drugs = [], gA = 1) => ({
+  nodes: STORM_TILES,
+  edges: fix([
+    syn('in1', 'ctxA', 'ampa', 2), syn('ctxA', 'ctxA', 'nmda', 2), syn('ctxA', 'pvA', 'ampa', 2), syn('pvA', 'ctxA', 'gabaa', gA),
+    syn('in2', 'ctxB', 'ampa', 2), syn('ctxB', 'ctxB', 'nmda', 2), syn('ctxB', 'pvB', 'ampa', 2), syn('pvB', 'ctxB', 'gabaa', 2),
+    syn('bf', 'ctxA', 'm1', 1), syn('bf', 'ctxB', 'm1', 1),
+  ]),
+  drugs,
+});
+
+const stormCheck = (r, { m, ports }) => {
+  const peak = m.peakHz(r, ports.ctxA, 0, 3000), after = m.hz(r, ports.ctxA, 2000, 3000);
+  const ok = peak < 75;
+  return {
+    pass: ok,
+    readouts: [
+      { label: 'the focus, at its worst', value: `${Math.round(peak)} Hz`, ok },
+      { label: 'its inhibitory cells', value: `${Math.round(m.peakHz(r, ports.pvA, 0, 3000))} Hz peak`, ok: true },
+      { label: 'a second after', value: `${r1(after)} Hz`, ok: true },
+    ],
+    fail: ok ? null : { id: 'storm', text: `The input set the focus off: it ran to ${Math.round(peak)} Hz, its cells firing as fast as they can, and dragged its inhibitory cells up with it. That is the discharge you were asked to stop.` },
+  };
+};
+
+const sedationCheck = (r, { m, ports }) => {
+  const b = m.hz(r, ports.ctxB, 700, 1200);
+  const ok = b >= 8;
+  return {
+    pass: ok,
+    readouts: [
+      { label: 'input', value: '12 Hz', ok: true },
+      { label: 'cortex nearby', value: `${r1(b)} Hz`, ok },
+    ],
+    fail: ok ? null : { id: 'sedated', text: `Healthy cortex answers at only ${r1(b)} Hz to an ordinary input, against about 12 Hz untreated. Your drug reached the whole brain and damped all of it: that is sedation.` },
+  };
+};
+
+const storm = {
+  id: '6-3',
+  title: 'A storm in the cortex',
+  engine: 'rate',
+  client: 'Cortex, epilepsy clinic',
+  job: 'A scar has left this patch of cortex short of inhibitory cells, and a strong input now sends it into a discharge at its ceiling rate. Find a drug that stops the discharge and still lets healthy cortex a few millimetres away answer an ordinary input.',
+  palette: {
+    cells: [],
+    receptors: [],
+    channels: [],
+    stp: false, rules: [], delays: [],
+    drugs: ['benzo', 'nablock', 'achei', 'antihist'],
+    max: { cells: 0, edges: 0 },
+  },
+  rules: [],
+  start: stormBuild(),
+  tests: [
+    { name: 'the focus is triggered', stimulus: { duration: 3000, inputs: { in1: C(60, 200, 700) } }, check: stormCheck, scope: { show: ['ctxA', 'pvA'], mode: 'rate' } },
+    { name: 'ordinary traffic nearby', stimulus: { duration: 1500, inputs: { in2: C(12, 200, 1200) } }, check: sedationCheck, scope: { show: ['ctxB', 'pvB'], mode: 'rate' } },
+  ],
+  view: null,
+  hints: [
+    'Two of these drugs damp the cortex. One damps it whatever it is doing; the other damps it in proportion to how fast it is firing.',
+    'Sodium channels spend time inactivated after each spike, and a cell firing at 100 Hz keeps them inactivated far more of the time than one firing at 10 Hz. A drug that binds only that state therefore acts mostly on the storm. This is use-dependence.',
+  ],
+  reveal: {
+    title: 'How the clinic does it: use-dependence',
+    text: 'Most focal epilepsy begins in a patch of cortex that has lost part of its inhibition, usually after injury, stroke or a developmental fault. Benzodiazepines, which make every GABA-A synapse in the brain work better, stop a seizure quickly and are what is given for one that will not stop, but they sedate. Drugs like carbamazepine, phenytoin and lamotrigine bind sodium channels in the inactivated state, which fast firing produces far more often, so they cut the discharge and leave ordinary firing nearly untouched. Merritt and Putnam found phenytoin in 1938 by screening compounds in cats for exactly that: anticonvulsant action without sedation.',
+  },
+  unlocks: ['ctxE', 'ctxI', 'benzo', 'nablock', 'achei'],
+  notebook: [
+    { id: '6-3-a',
+      text: 'A sodium-channel blocker of this kind damps a cell firing at 100 Hz {0} than one firing at 10 Hz.',
+      blanks: [{ answer: 'much more', options: ['much more', 'much less', 'exactly as much'] }],
+      card: { q: 'Why does a use-dependent sodium-channel blocker stop a seizure without stopping normal firing?', a: 'It binds channels in the inactivated state, which fast firing produces far more often' } },
+    { id: '6-3-b',
+      text: 'A positive allosteric modulator makes the transmitter\'s own effect bigger, so where there is no transmitter it does {0}.',
+      blanks: [{ answer: 'nothing', options: ['nothing', 'the same', 'the opposite'] }],
+      card: { q: 'What does a positive allosteric modulator do, and why is one safer than a direct agonist?', a: 'It amplifies the transmitter where it is already acting; with no transmitter it does nothing' } },
+    { id: '6-3-c',
+      text: 'The drug reaches every GABA-A synapse in the brain, which is why it also makes the patient {0}.',
+      blanks: [{ answer: 'sleepy', options: ['sleepy', 'alert', 'nothing at all'] }],
+      card: { q: 'Why do benzodiazepines sedate when used as anticonvulsants?', a: 'They strengthen GABA-A inhibition everywhere, not only in the focus' } },
+    { id: '6-3-d',
+      text: 'A cholinesterase inhibitor leaves more acetylcholine about, which makes cortex {0} excitable.',
+      blanks: [{ answer: 'more', options: ['more', 'less'] }],
+      card: { q: 'Which familiar drugs can lower the seizure threshold?', a: 'Cholinesterase inhibitors and other excitability-raising drugs; they are used with care in epilepsy' } },
+  ],
+  experiment: {
+    id: '6-3-x',
+    question: 'Give the focus back the inhibition it lost (its GABA-A synapse at normal strength, no drug), and trigger it again.',
+    options: ['it still discharges', 'it answers the input and stops', 'it falls silent'], answer: 1,
+    build: stormBuild([], 2),
+    test: 0,
+    readout(r, { m, ports }) {
+      return [{ label: 'the focus, at its worst', value: `${Math.round(m.peakHz(r, ports.ctxA, 0, 3000))} Hz` }];
+    },
+    after: 'The fault is a few millimetres of cortex with too little inhibition, and the repair that would fix it exactly is local. A drug cannot be local: it goes everywhere the target is, and the art of the clinic is choosing a target that is busiest where the disease is.',
+    card: { q: 'Why can a drug never be as precise as fixing the circuit?', a: 'It acts everywhere its target exists; selectivity has to come from state or rate, not place' },
+    label: 'inhibition restored',
+  },
+  reference: stormBuild(['nablock']),
+  wrong: [
+    { name: 'no drug', build: stormBuild([]), failId: 'storm' },
+    { name: 'GABA-A positive modulator', build: stormBuild(['benzo']), failId: 'sedated' },
+    { name: 'cholinesterase inhibitor', build: stormBuild(['achei']), failId: 'storm' },
+    { name: 'H1 antagonist (no target here)', build: stormBuild(['antihist']), failId: 'storm' },
+  ],
+};
+
+// ===========================================================================
+// 6-4 The dose that stops working (receptor adaptation: tolerance, withdrawal)
+//
+// Dopamine cells are given; the player builds the brake that the opioid acts
+// on. Only the VTA GABA cells carry μ receptors (part params.express), so a
+// brake made of ordinary cortical inhibitory cells does nothing.
+// The three protocols run on the slow clock. With the brake at strength 1
+// (dopamine cells resting at 1.7 Hz):
+//   days 0-2   drug-free          dopamine 1.67 Hz   brake 10.0 Hz
+//   day 2      the drug starts    dopamine 4.30      brake  1.7
+//   days 14-16 still on the drug  dopamine 2.22      brake  8.0   (tolerance)
+//   days 16-17 stopped            dopamine 0.41      brake 18.0   (withdrawal)
+//   days 26-30 a fortnight later  dopamine 1.66      brake 10.0   (recovered)
+// A blocker on day 8 of the drug drops dopamine to 0.61 Hz at once; the same
+// blocker in a drug-free system changes nothing (the model has no endogenous
+// opioid tone). Strength 2 or 3 leaves the dopamine cells nearly silent at rest.
+
+const OPI_TILES = [tile('vta', 'vta', 560, 130, 'dopamine cells (VTA)', { sealed: 'out' })];
+const opiBuild = (cell, s = 1) => ({
+  nodes: [...OPI_TILES, ...(cell ? [{ id: 'brake', type: cell, x: 260, y: 200, port: 'brake', label: 'the brake' }] : [])],
+  edges: cell ? [syn('brake', 'vta', 'gabaa', s)] : [],
+  drugs: [],
+});
+const OPI_SCOPE = { show: ['vta', 'brake'], mode: 'rate' };
+const DAYS = { step: 0.5, duration: 800 };
+const hzD = (r, m, id, a, z) => m.hzDays(r, id, a, z);
+
+const toleranceCheck = (r, { m, ports }) => {
+  const v = (a, z) => hzD(r, m, ports.vta, a, z);
+  const base = v(0, 2), first = v(2, 2.6), late = v(14, 16), off = v(16, 17), later = v(26, 30);
+  const rose = first > 1.8 * base, tol = late < base + 0.5 * (first - base);
+  const dip = off < 0.7 * base, back = Math.abs(later - base) < 0.3 * base;
+  const quiet = base < 1;
+  const readouts = [
+    { label: 'before the drug', value: `${r1(base)} Hz`, ok: !quiet },
+    { label: 'the first days on it', value: `${r1(first)} Hz`, ok: rose },
+    { label: 'after a fortnight on it', value: `${r1(late)} Hz`, ok: tol },
+    { label: 'the day after stopping', value: `${r1(off)} Hz`, ok: dip },
+    { label: 'a fortnight after that', value: `${r1(later)} Hz`, ok: back },
+  ];
+  let fail = null;
+  if (!rose) fail = { id: 'no-effect', text: `The drug did nothing at all: ${r1(first)} Hz against ${r1(base)} Hz before it. It can only act where its receptor is, and the cells you used do not carry one.` };
+  else if (quiet) fail = { id: 'too-quiet', text: `The drug works, but the brake is so strong that the dopamine cells rest at ${r1(base)} Hz, almost silent. In the midbrain they tick over at a few Hz; make the brake lighter.` };
+  else if (!tol || !dip || !back) fail = { id: 'no-adapt', text: 'The effect neither faded nor rebounded in the way this system does.' };
+  return { pass: !fail, readouts, fail };
+};
+
+const blockerCheck = (adapted) => (r, { m, ports }) => {
+  const v = (a, z) => hzD(r, m, ports.vta, a, z);
+  const base = v(0, 2), before = adapted ? v(7, 8) : v(3, 4), during = adapted ? v(8, 9) : v(4, 5);
+  const ok = adapted ? during < 0.7 * base : Math.abs(during - before) < 0.2 * base + 0.1;
+  const readouts = [
+    { label: 'before any drug', value: `${r1(base)} Hz`, ok: true },
+    { label: 'the day before the blocker', value: `${r1(before)} Hz`, ok: true },
+    { label: 'on the blocker', value: `${r1(during)} Hz`, ok },
+  ];
+  let fail = null;
+  if (!ok && adapted) fail = { id: 'no-precip', text: `The blocker did not uncover anything: ${r1(during)} Hz, still around the old resting rate. In a system that has adapted to the drug, blocking the receptor should drop it below baseline at once.` };
+  else if (!ok) fail = { id: 'blocker-alone', text: `The blocker changed the resting rate on its own (${r1(before)} to ${r1(during)} Hz), which it should not: there is no opioid here for it to displace.` };
+  return { pass: !fail, readouts, fail };
+};
+
+const adaptation = {
+  id: '6-4',
+  title: 'The dose that stops working',
+  engine: 'rate',
+  client: 'Midbrain, pain medicine',
+  job: 'A μ-opioid agonist raises the firing of these dopamine cells, though the dopamine cells carry no μ receptors themselves. Build the brake it really acts on, and leave the dopamine cells ticking over at their normal resting rate of a few Hz. Then watch what a fortnight of treatment does, and what stopping does.',
+  palette: {
+    cells: ['vtagaba', 'ctxI'],
+    receptors: ['gabaa'],
+    channels: [],
+    stp: false, rules: [], delays: [], drugs: [],
+    max: { cells: 1, edges: 1 },
+  },
+  rules: [],
+  start: opiBuild(null),
+  tests: [
+    { name: 'a fortnight of treatment, then stopping', stimulus: { days: 30, ...DAYS, drugs: { morphine: [[2, 16]] } }, check: toleranceCheck, scope: OPI_SCOPE },
+    { name: 'a blocker on day 8 of treatment', stimulus: { days: 14, ...DAYS, drugs: { morphine: [[2, 12]], naloxone: [[8, 9]] } }, check: blockerCheck(true), scope: OPI_SCOPE },
+    { name: 'the blocker on its own', stimulus: { days: 8, ...DAYS, drugs: { naloxone: [[4, 5]] } }, check: blockerCheck(false), scope: OPI_SCOPE },
+  ],
+  view: null,
+  hints: [
+    'Inhibiting an inhibitor excites. Which of these two kinds of cell carries the receptor the drug acts on? Their cards say.',
+    'The VTA GABA cells carry μ-opioid receptors; the drug quietens them, and the dopamine cells they were holding down fire more. This is disinhibition, as in chapter 3. Watch the brake cells themselves over the fortnight.',
+  ],
+  reveal: {
+    title: 'How the brain does it: adaptation',
+    text: 'μ-opioid receptors sit on the GABA cells of the ventral tegmental area and the periaqueductal grey, and on spinal and brainstem pain pathways; their natural ligands are the endorphins and enkephalins. Quietening a GABA cell lets whatever it was holding down fire more, which is how opioids raise dopamine cell firing without touching a dopamine cell: Johnson and North showed it in slices in 1992. Every receptor that is occupied for days turns its own signalling down, and that adaptation is the whole of tolerance and withdrawal: the same change, seen once while the drug is there and once when it is gone. It is why a blocker given to someone who has adapted brings on withdrawal within minutes, and why the clinic reduces such drugs slowly rather than stopping them.',
+  },
+  unlocks: ['vtagaba', 'mu', 'morphine', 'naloxone'],
+  notebook: [
+    { id: '6-4-a',
+      text: 'The drug raises dopamine cell firing by {0} the cells that hold them down.',
+      blanks: [{ answer: 'inhibiting', options: ['inhibiting', 'exciting', 'replacing'] }],
+      card: { q: 'How does a μ-opioid agonist raise dopamine cell firing?', a: 'By inhibiting the GABA cells that hold them down: disinhibition, not direct excitation' } },
+    { id: '6-4-b',
+      text: 'Tolerance and withdrawal are {0} adaptation, seen while the drug is there and after it has gone.',
+      blanks: [{ answer: 'one', options: ['one', 'two unrelated'] }],
+      card: { q: 'What is the relation between tolerance and withdrawal?', a: 'One adaptation seen twice: signalling turned down shows as a fading effect, then as a rebound past baseline' } },
+    { id: '6-4-c',
+      text: 'Blocking the receptor in a system that has adapted to the drug brings the rebound on {0}.',
+      blanks: [{ answer: 'at once', options: ['at once', 'after a fortnight', 'never'] }],
+      card: { q: 'Why does an antagonist cause withdrawal in someone adapted to an agonist?', a: 'It strips the drug\'s effect in minutes and leaves the slow adaptation uncovered: precipitated withdrawal' } },
+    { id: '6-4-d',
+      text: 'The same blocker, given where there is no drug and no adaptation, does {0}.',
+      blanks: [{ answer: 'almost nothing', options: ['almost nothing', 'the same thing'] }],
+      card: { q: 'What does a receptor antagonist do when its receptor is not being stimulated?', a: 'Very little: an antagonist can only remove what an agonist is doing' } },
+    { id: '6-4-e',
+      text: 'The adaptation takes about {0} to build and about as long to undo.',
+      blanks: [{ answer: 'a week', options: ['a week', 'a minute', 'a year'] }],
+      card: { q: 'How fast is receptor adaptation, against the receptor\'s own signalling?', a: 'Signalling in seconds; the adaptation in days to a couple of weeks, either way' } },
+  ],
+  experiment: {
+    id: '6-4-x',
+    question: 'Watch the brake cells themselves through the fortnight on the drug. Between the first days and the fourteenth they…',
+    options: ['stay as quiet as they were on day 2', 'climb back to nearly their old rate', 'fall silent altogether'], answer: 1,
+    build: opiBuild('vtagaba'),
+    test: 0,
+    readout(r, { m, ports }) {
+      return [{ label: 'brake, before the drug', value: `${r1(hzD(r, m, ports.brake, 0, 2))} Hz` },
+        { label: 'brake, first days on it', value: `${r1(hzD(r, m, ports.brake, 2, 2.6))} Hz` },
+        { label: 'brake, after a fortnight', value: `${r1(hzD(r, m, ports.brake, 14, 16))} Hz` },
+        { label: 'brake, the day after stopping', value: `${r1(hzD(r, m, ports.brake, 16, 17))} Hz` }];
+    },
+    after: 'The drug is still there on day 14, at the same dose, and the cells it is supposed to be inhibiting are firing almost as fast as before it started. Nothing about the drug changed; the receptor turned its own signalling down. Take the drug away and that turned-down signalling is all that is left, so the same cells overshoot to nearly twice their old rate for days.',
+    card: { q: 'Where does tolerance happen?', a: 'In the receptor and its signalling, not in the drug: the same dose arrives and does less' },
+    label: 'the brake cells',
+  },
+  reference: opiBuild('vtagaba'),
+  wrong: [
+    { name: 'no brake at all', build: opiBuild(null), failId: 'no-effect' },
+    { name: 'a brake without the receptor', build: opiBuild('ctxI'), failId: 'no-effect' },
+    { name: 'the right cells, too strong a brake', build: opiBuild('vtagaba', 2), failId: 'too-quiet' },
+  ],
+};
+
+// ===========================================================================
+// 6-5 The cell that listens to itself (autoreceptors, and a slow change)
+//
+// The serotonin cells of the raphe project to hippocampal pyramidal cells
+// (given). The player adds the autoreceptor: the raphe's own 5-HT1A receptor,
+// as a self-projection. A reuptake blocker is then given from day 7 of a
+// six-week run. Over that run the engine's slow adaptation (5ht1a adaptAuto
+// 0.9, tauSlow 7 days) desensitises the autoreceptor.
+// Tuned (serotonin level, 1 = normal; raphe Hz; hippocampal Hz; drug-free
+// days 3-7, then the first day on it, then weeks 5-6):
+//   5-HT1A autoreceptor 3   level 0.37 0.65 1.13   raphe 0.73 0.33 0.56   (reference)
+//   5-HT1A autoreceptor 2   level 0.56 1.38 2.06   raphe 1.12 0.68 1.03
+//   5-HT1A autoreceptor 1   level 0.74 2.37 2.86   raphe 1.48 1.17 1.43   too weak
+//   5-HT2A self-projection  level 2.67 12.4 11.7   raphe 5.33 6.32 5.86   runs away
+//   no autoreceptor         level 1.00 3.98 4.00   raphe 2.00 2.00 2.00
+// The hippocampal cells (reference) go 7.34 -> 6.10 -> 5.03 Hz: the change at
+// six weeks is 1.9 times the change on the first day.
+
+const SSRI_TILES = [
+  tile('in', 'input', 70, 300, 'input to the hippocampus', { sealed: 'in' }),
+  tile('raphe', 'raphe', 230, 130, 'raphe (serotonin cells)'),
+  tile('ca1', 'ca1', 610, 150, 'hippocampal cells', { sealed: true }),
+];
+const ssriBuild = (auto, as = 3) => ({
+  nodes: SSRI_TILES,
+  edges: [...fix([syn('in', 'ca1', 'ampa', 1), syn('raphe', 'ca1', '5ht1a', 2)]),
+    ...(auto ? [syn('raphe', 'raphe', auto, as)] : [])],
+  drugs: [],
+});
+const SSRI_STIM = { days: 42, step: 0.5, duration: 1000, inputs: { in: C(20) }, drugs: { ssri: [[7, 42]] } };
+const SSRI_WINDOWS = { before: [3, 7], day1: [7.4, 8.1], weeks: [35, 42] };
+
+const autoCheck = (r, { m, ports }) => {
+  const R = (w) => m.hzDays(r, ports.raphe, ...SSRI_WINDOWS[w]);
+  const L = (w) => m.levelDays(r, ports.raphe, ...SSRI_WINDOWS[w]);
+  const before = R('before'), day1 = R('day1'), weeks = R('weeks');
+  const fell = day1 < 0.7 * before, recovered = weeks > 1.25 * day1, climbed = L('weeks') > 1.25 * L('day1');
+  const ok = fell && recovered && climbed;
+  const readouts = [
+    { label: 'serotonin, drug-free', value: `${pct(L('before'))} of normal`, ok: true },
+    { label: 'firing, drug-free', value: `${r1(before)} Hz`, ok: true },
+    { label: 'serotonin, first day on it', value: `${pct(L('day1'))}`, ok: true },
+    { label: 'firing, first day on it', value: `${r1(day1)} Hz`, ok: fell },
+    { label: 'serotonin, weeks 5-6', value: `${pct(L('weeks'))}`, ok: climbed },
+    { label: 'firing, weeks 5-6', value: `${r1(weeks)} Hz`, ok: recovered },
+  ];
+  let fail = null;
+  if (day1 > before) fail = { id: 'self-excites', text: `The drug raised the serotonin level and the cells answered by firing faster still (${r1(before)} to ${r1(day1)} Hz), which runs away. A cell that listens to its own transmitter has to be slowed by it, not spurred on.` };
+  else if (!fell) fail = { id: 'no-fall', text: `The serotonin level rose the first day, but the cells went on firing at ${r1(day1)} Hz against ${r1(before)} Hz before. Right idea, if you placed something: these cells feel their own serotonin, and strongly.` };
+  else if (!recovered || !climbed) fail = { id: 'no-recovery', text: 'The firing fell and stayed down: nothing gave way over the weeks.' };
+  return { pass: ok, readouts, fail };
+};
+
+const targetCheck = (r, { m, ports }) => {
+  const T = (w) => m.hzDays(r, ports.ca1, ...SSRI_WINDOWS[w]);
+  const base = T('before'), early = base - T('day1'), late = base - T('weeks');
+  const ok = early > 0 && late > 1.15 * early;
+  return {
+    pass: ok,
+    readouts: [
+      { label: 'drug-free', value: `${r1(base)} Hz`, ok: true },
+      { label: 'first day on the drug', value: `${r1(T('day1'))} Hz`, ok: true },
+      { label: 'weeks 5-6', value: `${r1(T('weeks'))} Hz`, ok },
+      { label: 'the change, first day', value: `${r1(early)} Hz`, ok: true },
+      { label: 'the change, weeks 5-6', value: `${r1(late)} Hz`, ok },
+    ],
+    fail: ok ? null : { id: 'not-delayed', text: `The hippocampal cells felt the whole change on the first day (${r1(early)} Hz then, ${r1(late)} Hz at six weeks). What this circuit does slowly is let the serotonin level keep climbing, and that needs the cells' own brake to give way.` },
+  };
+};
+
+const autoreceptor = {
+  id: '6-5',
+  title: 'The cell that listens to itself',
+  engine: 'rate',
+  client: 'Raphe nuclei and hippocampus',
+  job: 'A serotonin reuptake blocker will be given from the end of the first week. As it stands these cells do not feel their own transmitter at all. Give them the receptor they carry in the brainstem, and see what the drug then does on its first day and after six weeks.',
+  palette: {
+    cells: [],
+    receptors: ['5ht1a', '5ht2a'],
+    channels: [],
+    stp: false, rules: [], delays: [], drugs: [],
+    max: { cells: 0, edges: 1 },
+    self: true,
+  },
+  rules: [],
+  start: ssriBuild(null),
+  tests: [
+    { name: 'six weeks of a reuptake blocker', stimulus: SSRI_STIM, check: autoCheck, scope: { show: ['raphe'], mode: 'rate' } },
+    { name: 'what the hippocampal cells see', stimulus: SSRI_STIM, check: targetCheck, scope: { show: ['ca1'], mode: 'rate' } },
+  ],
+  view: null,
+  hints: [
+    'A cell can synapse on itself, and a nucleus can carry receptors for the very transmitter it releases. Which of these two serotonin receptors would slow a cell down?',
+    'The autoreceptor is 5-HT1A, and it is inhibitory: more serotonin in the cleft, less firing. It is also the receptor in this chapter that desensitises when it is over-stimulated for a fortnight.',
+  ],
+  reveal: {
+    title: 'How the brain does it: the autoreceptor',
+    text: 'The serotonin cells of the raphe nuclei, a few hundred thousand of them along the brainstem midline, carry 5-HT1A receptors on themselves: serotonin slows its own release, which is how a broadcast system keeps its level steady. A reuptake blocker therefore does two opposite things at once, and the firing drops on the first day, which Blier and de Montigny recorded in the rat in the 1980s. The autoreceptor desensitises over the following weeks and the firing comes back while the drug is still being taken. This is a well-measured slow change and the clearest case of a receptor adapting to a drug in the other direction; whether it is what sets the weeks a clinical antidepressant effect takes is still argued, and attempts to short-circuit it with a 5-HT1A blocker have not settled the question.',
+  },
+  unlocks: ['raphe', '5ht1a', '5ht2a', 'ssri', 'ht1ablock'],
+  notebook: [
+    { id: '6-5-a',
+      text: 'An autoreceptor is a receptor for a cell\'s own transmitter, and it {0} the cell.',
+      blanks: [{ answer: 'slows', options: ['slows', 'speeds up'] }],
+      card: { q: 'What is an autoreceptor for?', a: 'Negative feedback on a cell\'s own transmitter: it holds the released level steady' } },
+    { id: '6-5-b',
+      text: 'A reuptake blocker needs the cells to be {0}, because it only slows the clearing of what they release.',
+      blanks: [{ answer: 'firing', options: ['firing', 'silent', 'adapted'] }],
+      card: { q: 'What is the difference between a reuptake blocker and a releaser?', a: 'A blocker only amplifies what firing releases; a releaser pushes transmitter out whether the cell fires or not' } },
+    { id: '6-5-c',
+      text: 'On the first day the drug raises the serotonin level and the cells fire {0}.',
+      blanks: [{ answer: 'less', options: ['less', 'more', 'the same'] }],
+      card: { q: 'What does an SSRI do to serotonin cell firing on the first day?', a: 'It lowers it: the extra serotonin in the cleft reaches the cells\' own 5-HT1A autoreceptors' } },
+    { id: '6-5-d',
+      text: 'Over several weeks on the drug the autoreceptor {0} and the firing comes back.',
+      blanks: [{ answer: 'desensitises', options: ['desensitises', 'multiplies', 'disappears'] }],
+      card: { q: 'What slow change does an SSRI make in the raphe, and over what time?', a: '5-HT1A autoreceptors desensitise over 1-3 weeks, so firing recovers while the level stays high' } },
+    { id: '6-5-e',
+      text: 'Serotonin for the whole forebrain comes from the {0}.',
+      blanks: [{ answer: 'raphe nuclei', options: ['raphe nuclei', 'locus coeruleus', 'basal forebrain'] }],
+      card: { q: 'Where do the brain\'s serotonin cells live?', a: 'The raphe nuclei, along the brainstem midline: a few hundred thousand cells projecting throughout the brain' } },
+  ],
+  experiment: {
+    id: '6-5-x',
+    question: 'Give a 5-HT1A blocker alongside, from the beginning. On the first days of the reuptake blocker, the serotonin level now rises…',
+    options: ['less than before', 'about as much as before', 'further than before'], answer: 2,
+    build: { ...ssriBuild('5ht1a'), drugs: ['ht1ablock'] },
+    test: 0,
+    readout(r, { m, ports }) {
+      const L = (w) => m.levelDays(r, ports.raphe, ...SSRI_WINDOWS[w]);
+      return [{ label: 'serotonin, drug-free', value: pct(L('before')) },
+        { label: 'serotonin, first day on it', value: pct(L('day1')) },
+        { label: 'firing, drug-free', value: `${r1(m.hzDays(r, ports.raphe, ...SSRI_WINDOWS.before))} Hz` },
+        { label: 'firing, first day on it', value: `${r1(m.hzDays(r, ports.raphe, ...SSRI_WINDOWS.day1))} Hz` }];
+    },
+    after: 'With the brake held off, the level nearly trebles on the first day instead of rising by three quarters, and the firing barely dips. This is why pindolol was tried alongside antidepressants. It is not a clean experiment in a patient either: the same receptor sits on forebrain cells, and the blocker reaches those too.',
+    card: { q: 'Why is blocking an autoreceptor not a clean way to raise a transmitter\'s effect?', a: 'The same receptor subtype usually sits on the target cells too, and a drug cannot tell them apart' },
+    label: 'with a 5-HT1A blocker',
+  },
+  reference: ssriBuild('5ht1a'),
+  wrong: [
+    { name: 'no autoreceptor', build: ssriBuild(null), failId: 'no-fall' },
+    { name: 'the excitatory serotonin receptor', build: ssriBuild('5ht2a'), failId: 'self-excites' },
+    { name: 'right idea, too weak', build: ssriBuild('5ht1a', 1), failId: 'no-fall' },
+  ],
+};
+
 export default {
   chapter: {
     n: 6,
     title: 'Modulators and drugs',
-    intro: 'The circuits are mostly given, and something is wrong with each. Your parts are slow modulatory projections and drugs.',
-    rule: 'Modulators are broadcast and slow. One small nucleus reaches everywhere at once, through slow receptors; drugs go everywhere too.',
+    intro: 'The circuits are mostly given, and something is wrong with each. Your parts are slow modulatory projections and drugs, each of a mechanism class with a target.',
+    rule: 'Modulators are broadcast and slow. One small nucleus reaches widely, through slow receptors; drugs go everywhere too.',
   },
-  levels: [notEnough],
+  levels: [switchHolds, notEnough, storm, adaptation, autoreceptor],
 };

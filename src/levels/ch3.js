@@ -33,7 +33,7 @@ const motifPalette = (cells, extra = {}) => ({
 // 3-1 Only together (feedforward inhibition)
 //
 // Two lines each reach a fixed pyramidal "reader" at strength 2: one alone is not enough,
-// both together are. Alone, the reader sums inputs up to ~15 ms apart (pairs 5 fired of 5
+// both together are. Alone, the reader sums inputs up to ~18 ms apart (pairs 5 fired of 5
 // up to 6 ms, 4 at 8, 3 at 12, 2 at 16, 0 at 20). A PV cell excited by both lines at
 // strength 3 fires ~0.4 ms after the first arrival; with a 2-3 ms delay on either leg its
 // inhibition lands just after a coincident pair has fired the reader and vetoes the second
@@ -106,7 +106,8 @@ const ffTests = [
       let fail = null;
       if (!pass) {
         if (!inhibitoryIds(build).length) fail = { id: 'no-sum', text: 'The reader does not fire when both lines arrive together.' };
-        else if (each[0]) fail = { id: 'vetoed', text: 'The first pair gets through, but then the inhibition lingers and blocks the pairs that follow. Feedforward inhibition has to be brief as well as quick.' };
+        else if (each[0] && n === 1) fail = { id: 'vetoed', text: 'The first pair gets through, but the inhibition it sets off lasts so long that it blocks the pairs that follow, 200 ms later.' };
+        else if (n > 0) fail = { id: 'vetoed', text: 'Some pairs get through, but others that arrive within a millisecond of each other are cut off: the inhibition lands just as the reader is about to fire. It needs to come a little later.' };
         else fail = { id: 'vetoed', text: 'Nothing gets through, even when the two arrive together. The inhibition lands before the two inputs can add up: it needs to come a little later.' };
       }
       return { pass, readouts, fail };
@@ -158,7 +159,7 @@ const onlyTogether = {
   tests: ffTests,
   view: null,
   hints: [
-    'On its own the reader adds up anything that arrives within about 15 ms. Something has to cut it off soon after the first input arrives.',
+    'On its own the reader adds up inputs that arrive more than 10 ms apart. Something has to cut it off soon after the first input arrives.',
     'Let both lines also excite a fast inhibitory cell that inhibits the reader. A single line should be enough to fire it.',
     'If nothing gets through at all, the inhibition arrives too soon. Give its synapse a delay of 2 or 3 ms.',
   ],
@@ -179,19 +180,20 @@ const onlyTogether = {
     { id: '3-1-c',
       text: 'Thalamic input to cortex, and input to the hippocampus, also strongly excite fast-spiking {0} cells.',
       blanks: [{ answer: 'PV', options: ['PV', 'SOM', 'VIP'] }],
-      card: { q: 'Which interneurons provide feedforward inhibition in the thalamocortical and hippocampal pathways?', a: 'PV (fast-spiking basket) cells' } },
+      card: { q: 'Which interneurons provide feedforward inhibition in the thalamocortical and hippocampal pathways?', a: 'PV (fast-spiking basket) cells' },
+      told: true },
   ],
   experiment: {
     id: '3-1-x',
     question: 'In the brain\'s version, the basket cell is silenced. Inputs that arrive how far apart can now add up to fire the reader?',
-    options: ['still only about 1 ms', 'up to about 15 ms', 'none: it never fires', 'any distance at all'], answer: 1,
+    options: ['still only about 1 ms', 'at least 12 ms', 'none: it never fires'], answer: 1,
     build: ffStart,
     test: 1,
     readout(r, { m, ports }) {
       return [{ label: 'pairs (4 to 12 ms apart) that fired', value: `${firedTrials(r, m, ports.out, APART.length, GAP_SLOW)} of ${APART.length}` }];
     },
-    after: 'Without the basket cell the reader adds up inputs that arrive up to about 15 ms apart, because its membrane holds charge that long. The interneuron shrinks the window to a millisecond or two.',
-    card: { q: 'Without feedforward inhibition, how far apart can two inputs arrive and still add up in a cortical cell?', a: 'About 10-20 ms (the membrane time constant)' },
+    after: 'Without the basket cell the reader adds up every pair in the test, even inputs 12 ms apart, because its membrane holds charge for tens of ms. The interneuron shrinks the window to a millisecond or two.',
+    card: { q: 'Without feedforward inhibition, can a cortical cell add up two inputs that arrive 10 ms apart?', a: 'Yes: its membrane holds charge for tens of ms, so the window is more than 10 ms wide' },
   },
   reference: ffBuild(),
   wrong: [
@@ -211,7 +213,7 @@ const onlyTogether = {
 // answer (the cells are still adapted), so both tests rise.
 //   no inhibition          176 / 187 / 207 Hz, and 172 Hz after the input stops -> 'runaway'
 //   feedback PV 1/2..3/3   ~8-17 / 20-41 / 37-80 Hz, silent after                -> pass
-//   feedback PV x/1        runaway
+//   feedback PV x/1        graded, but 95-111 Hz at the strong input              -> 'too-loud'
 //   input -> PV -> cells   21 / 5 / 0 (rate falls as input rises) or runaway    -> 'flat'
 //   feedback SOM 2/2, 3/3  5 / 19 / 29 and 4 / 8 / 16                           -> pass
 //   feedback GABA-B 2/2    0 / 1 / 12: deaf to the weak input                   -> 'deaf'
@@ -250,20 +252,33 @@ function stepTest(name, STEPS, seed) {
       const rate = {};
       for (const b of blocks) rate[b.k] = m.meanRate(r, ids, b.start + 50, b.end);
       const after = m.meanRate(r, ids, 1250, 1500);
-      const runaway = r.flags.runaway || rate.strong > 100;
+      // 'loud' covers the engine's runaway flag (a 200 ms window above 100 Hz); it is a true
+      // runaway only if the firing is also flat or outlasts the input, otherwise 'too-loud'.
+      const loud = r.flags.runaway || rate.strong > 100;
       const deaf = rate.weak < 3, flat = rate.strong < 2 * rate.weak || rate.medium < rate.weak || rate.strong < rate.medium, lingers = after > 2;
+      const runaway = loud && (flat || lingers);
       const readouts = [
-        { label: 'weak / medium / strong input', value: `${Math.round(rate.weak)} / ${Math.round(rate.medium)} / ${Math.round(rate.strong)} Hz per cell`, ok: !runaway && !deaf && !flat },
+        { label: 'weak / medium / strong input', value: `${Math.round(rate.weak)} / ${Math.round(rate.medium)} / ${Math.round(rate.strong)} Hz per cell`, ok: !loud && !deaf && !flat },
         { label: 'after the input stops', value: `${Math.round(after)} Hz`, ok: !lingers },
       ];
       let fail = null;
-      const inh = inhibitoryIds(build).length > 0;
-      if (runaway) fail = { id: 'runaway', text: inh
-        ? 'The cells still run away, firing flat out whatever the input. Your inhibition is there but cannot keep up with them.'
-        : 'The cells excite each other into firing flat out, whatever the input, and keep going after it stops.' };
+      const inh = inhibitoryIds(build);
+      // Inhibitory cells that hear only the input line, not the three cells.
+      const fromInput = inh.length > 0 && !build.edges.some((e) => P3.includes(e.from) && inh.includes(e.to));
+      const fullStrength = build.edges.filter((e) => inh.includes(e.from)).every((e) => e.strength >= 3);
+      if (runaway) fail = { id: 'runaway', text: !inh.length
+        ? 'The cells excite each other into firing flat out, whatever the input, and keep going after it stops.'
+        : fromInput
+          ? 'The cells still run away and keep going after the input stops. Your inhibition is driven by the input line alone, so it does not grow when the cells drive each other.'
+          : 'The cells still run away, firing flat out whatever the input. Your inhibition is there but cannot keep up with them.' };
+      else if (loud) fail = { id: 'too-loud', text: fullStrength
+        ? 'The firing climbs with the input and stops when it stops, but the strong input drives the cells above 100 spikes a second. Even at full strength, this inhibition does not hold them back enough at the top.'
+        : 'The firing climbs with the input and stops when it stops, but the strong input drives the cells above 100 spikes a second. The inhibition is not strong enough at the top.' };
       else if (lingers) fail = { id: 'lingers', text: 'The cells keep firing after the input has stopped: they are keeping each other going.' };
-      else if (deaf) fail = { id: 'deaf', text: 'A weak input gets almost no answer. The cells are held down so hard, or for so long, that only a strong input gets through.' };
-      else if (flat) fail = { id: 'flat', text: 'The firing does not climb with the input: a stronger input gets about as much as a weaker one, or less. The brake should grow with the cells\' own firing, not with the input.' };
+      else if (deaf) fail = { id: 'deaf', text: 'A weak input gets almost no answer (under 3 spikes a second). The cells are held down so hard, or for so long, that only a strong input gets through.' };
+      else if (flat) fail = { id: 'flat', text: fromInput
+        ? 'The firing does not climb with the input: a stronger input gets about as much as a weaker one, or less. Your inhibition is driven by the input line, so it grows exactly as the input does.'
+        : 'The firing does not climb with the input: a stronger input should get at least twice what the weak one gets, and the medium one something in between.' };
       return { pass: !fail, readouts, fail };
     },
     scope: { show: ['p1', 'p2', 'p3'], mode: 'raster', window: [0, 1500] },
@@ -275,7 +290,7 @@ const turnItDown = {
   title: 'Turn it down',
   engine: 'spiking',
   client: 'Neocortex, layer 2/3',
-  job: 'These three pyramidal cells excite each other strongly. Keep their firing in proportion to the input: a little for a weak input, much more for a strong one, silence when it stops. No runaway.',
+  job: 'These three pyramidal cells excite each other strongly. Keep their firing in proportion to the input: some firing for a weak input, at least twice as much for a strong one but never more than 100 spikes a second per cell, and silence when the input stops.',
   palette: motifPalette(['pyr', 'pv', 'som']),
   rules: ['inputs-excite'],
   start: fbStart,
@@ -287,13 +302,13 @@ const turnItDown = {
   ],
   reveal: {
     title: 'Feedback inhibition',
-    text: 'Cortical pyramidal cells excite one another, and those connections alone would turn any input into a seizure. Basket cells driven by the pyramidal cells themselves supply inhibition that rises and falls with the pyramidal cells\' own activity, so their output stays in proportion to their input. In recordings from cortex, excitation and inhibition arriving at a cell rise and fall together (Haider and colleagues, 2006). When inhibition fails, as with drugs that block GABA-A receptors or in some epilepsies, activity runs away.',
+    text: 'Cortical pyramidal cells excite one another. If those connections are strong enough, activity can run away without inhibition. Basket cells driven by the pyramidal cells themselves supply inhibition that rises and falls with the pyramidal cells\' own activity, so their output stays in proportion to their input. In recordings from cortex, excitation and inhibition arriving at a cell rise and fall together (Haider and colleagues, 2006). When inhibition fails, as with drugs that block GABA-A receptors or in some epilepsies, activity runs away.',
   },
   unlocks: [],
   notebook: [
     { id: '3-2-a',
       text: 'Feedback inhibition grows with the {0}, so it acts as a gain control.',
-      blanks: [{ answer: 'cells\' own firing', options: ['cells\' own firing', 'strength of the input', 'time since the last meal'] }],
+      blanks: [{ answer: 'cells\' own firing', options: ['cells\' own firing', 'strength of the input', 'distance between the cells'] }],
       card: { q: 'In feedback inhibition, what drives the interneuron?', a: 'The very cells it inhibits, so inhibition grows with their firing' } },
     { id: '3-2-b',
       text: 'Without inhibition, strongly connected excitatory cells {0}.',
@@ -314,7 +329,7 @@ const turnItDown = {
     { name: 'no inhibition', build: fbStart, failId: 'runaway' },
     { name: 'inhibition driven by the input', build: fbBuild({ feedforward: true }), failId: 'flat' },
     { name: 'GABA-B feedback', build: fbBuild({ back: 'gabab' }), failId: 'deaf' },
-    { name: 'feedback too weak', build: fbBuild({ s2: 1 }), failId: 'runaway' },
+    { name: 'feedback too weak', build: fbBuild({ s2: 1 }), failId: 'too-loud' },
   ],
 };
 
@@ -325,7 +340,8 @@ const turnItDown = {
 // loudest input fires at least 8 Hz and every other cell at most a third of that.
 //   no inhibition            every cell fires                                 -> 'all-fire'
 //   each cell -> own SOM -> the other two cells, GABA-A 2/2, 2/3, 3/1, 3/2     -> pass
-//   one SOM shared by all, 2/3                                               -> pass
+//   one SOM shared by all    fails 'quiet' at every strength tried (1/3 .. 3/3): it turns the
+//                            winner down with the losers                     -> 'losers-through'
 //   one PV shared by all     all turned down together                        -> 'losers-through'
 //   lateral PV (GABA-A)      quiet scene: inhibition wears off between the
 //                            winner's spikes                                 -> 'losers-through'
@@ -424,7 +440,7 @@ const loudestWins = {
   ],
   reveal: {
     title: 'Lateral inhibition',
-    text: 'Each cell inhibits its neighbours through local interneurons, so the busiest cell quietens the rest and small differences become large ones. Keffer Hartline found this in the eye of the horseshoe crab in the 1950s. In our own retina, horizontal cells give each cone an inhibitory surround, which exaggerates contrast at edges. In the olfactory bulb, granule cells link mitral cells to one another so that similar smells can be told apart. In cortex, SOM cells collect input from many pyramidal cells and inhibit them all; they suppress responses to large stimuli (Adesnik and colleagues, 2012). Strong enough, lateral inhibition lets only the loudest through: winner-take-all.',
+    text: 'Each cell inhibits its neighbours through local interneurons, so the busiest cell quietens the rest and small differences become large ones. Keffer Hartline found this in the eye of the horseshoe crab in the 1950s. In our own retina, horizontal cells give each cone an inhibitory surround, which exaggerates contrast at edges. In the olfactory bulb, granule cells link mitral cells to one another so that similar smells can be told apart. In cortex, SOM cells excited by pyramidal cells inhibit the pyramidal cells around them, and this helps suppress responses to large stimuli (Adesnik and colleagues, 2012). Strong enough, lateral inhibition lets only the loudest through: winner-take-all.',
   },
   unlocks: [],
   notebook: [
@@ -435,11 +451,12 @@ const loudestWins = {
     { id: '3-3-b',
       text: 'In the retina, lateral inhibition from horizontal cells exaggerates contrast at {0}.',
       blanks: [{ answer: 'edges', options: ['edges', 'the blind spot', 'the centre of gaze only'] }],
-      card: { q: 'What does lateral inhibition in the retina do to an image?', a: 'Exaggerates contrast at edges (centre-surround receptive fields)' } },
+      card: { q: 'What does lateral inhibition in the retina do to an image?', a: 'Exaggerates contrast at edges (centre-surround receptive fields)' },
+      told: true },
     { id: '3-3-c',
-      text: 'In the olfactory bulb, lateral inhibition between mitral cells runs through {0} cells.',
-      blanks: [{ answer: 'granule', options: ['granule', 'Purkinje', 'motor'] }],
-      card: { q: 'Which cells carry lateral inhibition between mitral cells in the olfactory bulb?', a: 'Granule cells' } },
+      text: 'For a clean winner-take-all with weak inputs, the inhibition must outlast the gaps between the winner\'s spikes, so {0} cells do better than basket cells.',
+      blanks: [{ answer: 'SOM', options: ['SOM', 'PV', 'pyramidal'] }],
+      card: { q: 'Whose inhibition of a pyramidal cell lasts longer: a SOM cell\'s or a PV basket cell\'s?', a: 'A SOM cell\'s (about 40 ms, against about 10 ms): it lands on the dendrites and reaches the cell body later' } },
   ],
   experiment: {
     id: '3-3-x',
@@ -463,22 +480,22 @@ const loudestWins = {
 // ---------------------------------------------------------------------------
 // 3-4 Keep time (PING gamma; the proof level for the spiking engine)
 //
-// Three fixed pyramidal cells get an independent Poisson drive (stimulus kind 'drive');
-// the player must close a loop through a fast inhibitory cell. Volleys are counted with
-// m.rhythm(..., { gap: 8 }) so stray single spikes do not count as extra volleys.
-// Volleys per second at drive 450 / 800 / 1350 Hz (seed 1):
-//   PV loop 3/3 (reference)   34 / 46 / 53     PV loop 2/2 (UI default)  41 / 54 / 58, cv <= .36
-//   PV loop 3/2               40 / 53 / 61     PV loop 2/3               45 / 49 / 55, cv .47 at low drive (fails)
-//   SOM loop 3/3              14 / 16 / 28 -> 'too-slow'     SOM 2/2   23 / 31 / 38 -> 'too-slow'
-//   PV with GABA-B            cv .34-.67, sparse clumps    -> 'too-slow' / 'no-rhythm'
-//   excitatory loop           busiest cell 60 / 98 / 134 Hz  -> 'runaway'
+// Three fixed pyramidal cells get an independent Poisson drive (stimulus kind 'drive', fixed
+// edges, so extra drive cannot push a slow loop into band). The start already has a SOM loop
+// (p -> SOM AMPA 3, SOM -> p GABA-A 3, editable): it beats steadily but too slowly, because
+// SOM inhibition lasts ~40 ms. The decision: see that the inhibition's duration sets the
+// period, add a fast PV loop and weaken or remove the SOM loop. Volleys are counted with
+// m.rhythm(..., { gap: 8 }). Volleys per second at drive 450 / 800 / 1350 Hz, seeds 1-3:
+//   start (SOM 3/3)                    14-15 / 16-19 / 24-28   -> 'too-slow'
+//   start + PV loop 3/3 (or 2/2..3/1)  stays under 30 at low drive -> 'too-slow'
+//   SOM alone, any of 18 strength x GABA-A/B pairs: none pass (too slow, or ragged when weak)
+//   SOM 1/1 + PV 3/2 (reference)       35-36 / 46-53 / 51-56
+//   SOM 1/1 + PV 3/3, SOM 2/1 + PV 3/2 pass; SOM 1/2 or 3/1 + PV mostly fail at low drive
+//   no SOM, PV loop 3/3                34 / 46 / 53 (passes, as in the first version)
+//   PV with GABA-B                     6 / 13 / 18, ragged     -> 'too-slow'
+//   excitatory loop                    busiest cell 136-191 Hz -> 'runaway'
 //   PV driven by the input instead of the pyramidal cells: no E-before-I order -> 'wrong-order'
-//   (input -> PV NMDA 1, PV -> cells GABA-A 1 has 37-53 volleys/s but its PV spikes do not
-//   follow pyramidal spikes). Beat: cv <= 0.42 of the intervals between volleys.
-// Brute force (scripts/enumerate.mjs 3-4, one added cell, up to 3 class edges): 52 of 2836
-//   simulated builds pass; the six-synapse ones are PV loops 3/3, 3/2, 2/2, 3/1. Seven-synapse
-//   passes use a SOM cell with weak (strength 1) GABA-A plus extra drive: SOM-paced low gamma,
-//   which real cortex also has.
+//   Beat: cv <= 0.42 of the intervals between volleys.
 // Experiment: the reference with the PV cell's inhibition lasting 25 ms instead of 10 slows
 // the rhythm (see the 3-4-x numbers in test output).
 
@@ -512,15 +529,20 @@ function checkGamma(r, { m, ports, build }) {
   const lead = leadShare(r, m, ids, inhibitoryIds(build));
   const ordered = lead == null || lead >= 0.7;
   const readouts = [
-    { label: 'volleys per second', value: `${per}`, ok: inBand },
+    { label: 'volleys per second', value: runaway && per < BAND[0] ? 'none: no gaps' : `${per}`, ok: inBand && steady && !runaway },
     { label: 'beat', value: q.cv == null ? 'none' : steady ? 'steady' : 'ragged', ok: steady },
     { label: 'busiest moment', value: `${Math.round(busiest)} Hz per cell`, ok: !runaway },
   ];
   if (lead != null) readouts.push({ label: 'inhibitory spikes just after a pyramidal spike', value: `${Math.round(lead * 100)}%`, ok: ordered });
   let fail = null;
-  if (runaway) fail = { id: 'runaway', text: 'The cells fire flat out, with nothing to hold them back.' };
-  else if (per < BAND[0]) fail = { id: 'too-slow', text: 'The cells fire in rare clumps, then stay quiet for a long time. Whatever silences them lasts far too long.' };
-  else if (!steady) fail = { id: 'no-rhythm', text: 'The cells fire, but not together. There is no steady beat.' };
+  const inh = inhibitoryIds(build).length > 0;
+  if (runaway) fail = { id: 'runaway', text: inh
+    ? 'The cells fire flat out, with no gaps between volleys: the inhibition does not hold them back.'
+    : 'The cells fire flat out, with nothing to hold them back.' };
+  else if (per < BAND[0]) fail = { id: 'too-slow', text: 'The volleys come fewer than 30 times a second. After each one, whatever silences the cells holds them down too long before the next.' };
+  else if (!steady) fail = { id: 'no-rhythm', text: inh
+    ? 'The cells fire, but not together: the inhibition does not silence them all at once, so there is no steady beat.'
+    : 'The cells fire, but not together. There is no steady beat.' };
   else if (per > BAND[1]) fail = { id: 'too-fast', text: 'The volleys come too fast. Something should make the cells wait a little longer between them.' };
   else if (!ordered) fail = { id: 'wrong-order', text: 'There is a beat, but the inhibitory cells are not answering the pyramidal cells: they fire on their own schedule. In this circuit the pyramidal cells should call each beat and the inhibition should follow.' };
   return { pass: !fail, readouts, fail };
@@ -533,60 +555,70 @@ const driveTest = (name, hz) => ({
   scope: { show: ['p1', 'p2', 'p3'], mode: 'raster', window: [200, 600] },
 });
 
-const gammaStart = {
+// The drive lines are fixed, so extra drive cannot be used to push a slow loop into band.
+const gammaBare = {
   nodes: [
     { id: 'in', type: 'input', x: 80, y: 180, fixed: true, port: 'in', label: 'drive' },
     { id: 'p1', type: 'pyr', x: 330, y: 80, fixed: true, port: 'p1' },
     { id: 'p2', type: 'pyr', x: 330, y: 180, fixed: true, port: 'p2' },
     { id: 'p3', type: 'pyr', x: 330, y: 280, fixed: true, port: 'p3' },
   ],
-  edges: P3.map((p) => edge(`d${p}`, 'in', p, 'ampa', 1)),
+  edges: P3.map((p) => fixedEdge(`d${p}`, 'in', p, 'ampa', 1)),
 };
+// The start: a SOM cell already closes a loop with the three cells (editable, strength 3/3).
+function withSom(base, s1 = 3, s2 = 3) {
+  return withNodes(base, [{ id: 's', type: 'som', x: 560, y: 290 }],
+    P3.flatMap((p) => [edge(`${p}s`, p, 's', 'ampa', s1), edge(`s${p}`, 's', p, 'gabaa', s2)]));
+}
+const gammaStart = withSom(gammaBare);
 
-// A loop through one extra cell `x` of the given type and return receptor.
-function loop(type, back, s1 = 3, s2 = 3, xOpts) {
-  const b = structuredClone(gammaStart);
-  b.nodes.push({ id: 'x', type, x: 560, y: 180, ...(xOpts ? { opts: xOpts } : {}) });
+// A loop through one extra cell `x` of the given type and return receptor, on `base`.
+function loop(type, back, s1 = 3, s2 = 3, xOpts, base = gammaBare) {
+  const b = structuredClone(base);
+  b.nodes.push({ id: 'x', type, x: 560, y: 110, ...(xOpts ? { opts: xOpts } : {}) });
   for (const p of P3) {
     b.edges.push(edge(`${p}x`, p, 'x', 'ampa', s1));
     b.edges.push(edge(`x${p}`, 'x', p, back, s2));
   }
   return b;
 }
+// The brain's version keeps the SOM loop, turned down to strength 1, and adds the PV loop.
+const gammaRef = (xOpts) => loop('pv', 'gabaa', 3, 2, xOpts, withSom(gammaBare, 1, 1));
 
 const keepTime = {
   id: '3-4',
   title: 'Keep time',
   engine: 'spiking',
   client: 'Neocortex, layer 2/3',
-  job: 'A steady drive arrives at three pyramidal cells. Make them fire together in steady volleys, 30 to 80 a second, at all three drive levels, with the pyramidal cells leading each volley. No runaway.',
+  job: 'A steady drive arrives at three pyramidal cells, and a SOM cell already inhibits them in a loop. Make the cells fire together in steady volleys, 30 to 80 a second, at all three drive levels, with the pyramidal cells leading each volley (at least 70% of inhibitory spikes just after a pyramidal spike), and no cell above 75 spikes a second at its busiest.',
   palette: motifPalette(['pyr', 'pv', 'som']),
   rules: ['inputs-excite'],
   start: gammaStart,
   tests: [driveTest('drive low', 450), driveTest('drive medium', 800), driveTest('drive high', 1350)],
   view: null,
   hints: [
-    'Each volley should end by silencing the cells for a short while. Who could do that, and who would tell it when?',
-    'Let the pyramidal cells excite one fast inhibitory cell, and let it inhibit all of them. The inhibition must be brief.',
+    'Watch the gaps between volleys. What silences the cells after each one, and for how long?',
+    'Compare how long a SOM cell\'s inhibition lasts with a basket cell\'s.',
+    'Close a loop through a basket cell, and weaken or remove the SOM cell\'s loop.',
   ],
   reveal: {
     title: 'How cortex does it: PING',
-    text: 'This is the pyramidal-interneuron gamma loop (PING). Pyramidal cells fire, PV basket cells answer within a millisecond or two, and fast GABA-A inhibition silences everyone. As it wears off, the best-driven cells fire first and the cycle repeats, 30 to 80 times a second. How long the inhibition lasts sets the pace, and stronger drive quickens it. Fast rhythms like this have been seen in the EEG since the 1930s; the loop behind them was worked out in the 1990s and 2000s, and PV cells were shown to pace gamma by switching them on and off with light in 2009.',
+    text: 'This is the pyramidal-interneuron gamma loop (PING). Pyramidal cells fire, PV basket cells answer within a millisecond or two, and fast GABA-A inhibition silences everyone. As it wears off, the best-driven cells fire first and the cycle repeats, 30 to 80 times a second. How long the inhibition lasts sets the pace, which is why the SOM cell\'s loop, with inhibition lasting about 40 ms, beat too slowly; stronger drive quickens either loop a little. In mouse visual cortex, slower rhythms of about 15-30 Hz depend on SOM cells and faster gamma on PV cells (Chen and colleagues, 2017). Fast rhythms like this have been seen in the EEG since the 1930s; the loop behind them was worked out in the 1990s and 2000s, and PV cells were shown to pace gamma by switching them on and off with light in 2009.',
   },
   unlocks: [],
   notebook: [
     { id: '3-4-a',
-      text: 'The gamma period is mostly set by how long {0} inhibition lasts, and stronger drive shortens it.',
-      blanks: [{ answer: 'GABA-A', options: ['AMPA', 'NMDA', 'GABA-A', 'GABA-B'] }],
-      card: { q: 'In PING, what sets the period of the gamma rhythm?', a: 'Mostly how long the PV cells\' GABA-A inhibition lasts (about 10-25 ms), shortened by stronger drive to the pyramidal cells' } },
+      text: 'In a loop of pyramidal cells and inhibitory cells, the period of the rhythm is mostly set by how long the {0} lasts.',
+      blanks: [{ answer: 'inhibition', options: ['inhibition', 'excitation', 'input'] }],
+      card: { q: 'In a loop of pyramidal cells and inhibitory interneurons, what mostly sets the period of the rhythm?', a: 'How long the inhibition lasts after each volley; stronger drive shortens the period a little' } },
     { id: '3-4-b',
       text: 'Gamma comes from a loop of pyramidal cells and fast-spiking {0} interneurons.',
       blanks: [{ answer: 'PV', options: ['PV', 'SOM', 'VIP'] }],
       card: { q: 'Which interneurons pace cortical gamma?', a: 'PV (fast-spiking basket) cells' } },
     { id: '3-4-c',
-      text: 'With slow {0} inhibition, the loop fires in rare clumps instead of a fast beat.',
-      blanks: [{ answer: 'GABA-B', options: ['GABA-A', 'GABA-B', 'AMPA'] }],
-      card: { q: 'Why can GABA-B inhibition not pace gamma?', a: 'It lasts hundreds of ms, far longer than a 12-30 ms gamma cycle' } },
+      text: 'A loop through {0} cells, whose inhibition lasts longer, beats more slowly than one through basket cells.',
+      blanks: [{ answer: 'SOM', options: ['SOM', 'PV', 'pyramidal'] }],
+      card: { q: 'Why does a loop through SOM cells beat more slowly than a loop through PV basket cells?', a: 'SOM inhibition lasts longer, so the pyramidal cells wait longer before the next volley' } },
     { id: '3-4-d',
       text: 'Stronger drive makes the gamma rhythm a little {0}.',
       blanks: [{ answer: 'faster', options: ['faster', 'slower', 'stop'] }],
@@ -596,7 +628,8 @@ const keepTime = {
     id: '3-4-x',
     question: 'In the brain\'s version, the basket cell\'s inhibition is made to last about two and a half times longer. The rhythm…',
     options: ['stops', 'slows', 'speeds up', 'is unchanged'], answer: 1,
-    build: loop('pv', 'gabaa', 3, 3, { ipscTau: 25 }),
+    build: gammaRef({ ipscTau: 25 }),
+    label: 'basket cell inhibition 25 ms',
     test: 1,
     readout(r, { m, ports }) {
       return [{ label: 'volleys per second', value: `${Math.round(m.rhythm(r, P3.map((p) => ports[p]), W, T, { gap: 8 }).perSec)}` }];
@@ -604,12 +637,13 @@ const keepTime = {
     after: 'The volleys come further apart: after each one the pyramidal cells must wait longer for the inhibition to wear off. Drugs that make GABA-A currents last longer, such as barbiturates, slow gamma in brain slices.',
     card: { q: 'What happens to gamma if GABA-A inhibition lasts longer?', a: 'It slows' },
   },
-  reference: loop('pv', 'gabaa'),
+  reference: gammaRef(),
   wrong: [
+    { name: 'the SOM loop alone', build: gammaStart, failId: 'too-slow' },
+    { name: 'PV loop added, SOM loop left at full strength', build: loop('pv', 'gabaa', 3, 3, undefined, gammaStart), failId: 'too-slow' },
     { name: 'excitation only', build: loop('pyr', 'ampa'), failId: 'runaway' },
     { name: 'PV with GABA-B', build: loop('pv', 'gabab'), failId: 'too-slow' },
-    { name: 'SOM instead of PV', build: loop('som', 'gabaa'), failId: 'too-slow' },
-    { name: 'PV driven by the input, not the cells', build: withNodes(gammaStart, [{ id: 'x', type: 'pv', x: 560, y: 180 }],
+    { name: 'PV driven by the input, not the cells', build: withNodes(gammaBare, [{ id: 'x', type: 'pv', x: 560, y: 180 }],
       [edge('inx', 'in', 'x', 'nmda', 1), ...P3.map((p) => edge(`x${p}`, 'x', p, 'gabaa', 1))]), failId: 'wrong-order' },
   ],
 };
@@ -665,18 +699,30 @@ function swimTest(name, hz) {
       const readouts = [
         { label: 'left / right', value: `${Math.round(rl)} / ${Math.round(rrt)} spikes per second`, ok: !lopsided },
         { label: 'the two sides', value: c >= 0.15 ? 'fire together' : c > -0.35 ? 'ignore each other' : 'take turns', ok: opposed },
-        { label: 'left-right cycles per second', value: f.toFixed(1), ok: often },
+        // Cycles only mean something when the sides take turns; otherwise show no rhythm.
+        { label: 'left-right cycles per second', value: opposed ? f.toFixed(1) : 'none: no turns', ok: opposed && often },
       ];
       let fail = null;
       const inh = inhibitoryIds(build);
+      // Does a's firing reach b through one of the player's inhibitory cells?
+      const turnsOff = (a, b) => build.edges.some((e1) => e1.from === a && inh.includes(e1.to)
+        && build.edges.some((e2) => e2.from === e1.to && e2.to === b && e2.receptor.startsWith('gaba')));
+      const lToR = turnsOff('L', 'R'), rToL = turnsOff('R', 'L'), crossed = lToR && rToL;
+      const fullStrength = build.edges.filter((e) => inh.includes(e.from) || inh.includes(e.to)).every((e) => e.strength >= 3);
       if (rl < 2 && rrt < 2) fail = { id: 'silent', text: 'Neither side fires. The body lies still.' };
       else if (lopsided) fail = { id: 'lopsided', text: 'One side fires far more than the other, so the body curls towards it. Each side should be able to hold the other down in turn.' };
       else if (c >= 0.15) fail = { id: 'stiff', text: 'The two sides fire at the same moments. Both sides of the body pull together and it stiffens instead of swimming.' };
-      else if (!opposed) fail = { id: 'uncoordinated', text: inh.some((id) => typeOf(build, id) === 'pv')
-        ? 'Each side still fires on its own schedule. A basket cell\'s inhibition is over in about 10 ms, so unless it fires hard and often it cannot hold the other side down for a whole stroke.'
-        : inh.length
-          ? 'Each side still fires mostly on its own schedule. Your inhibition is there, but it does not reliably hold the other side down. Right idea, too weak.'
-          : 'Each side fires on its own schedule, ignoring the other. Nothing makes one side wait while the other fires.' };
+      else if (!opposed) fail = { id: 'uncoordinated', text: !inh.length
+        ? 'Each side fires on its own schedule, ignoring the other. Nothing makes one side wait while the other fires.'
+        : lToR !== rToL
+          ? 'Each side still fires mostly on its own schedule. Only one side\'s firing can hold the other down; the other side has no way to answer.'
+          : !crossed
+            ? 'Each side still fires mostly on its own schedule. Your inhibition is there, but neither side\'s firing holds the other side down.'
+          : inh.some((id) => typeOf(build, id) === 'pv')
+            ? 'Each side still fires mostly on its own schedule. A basket cell\'s inhibition is over in about 10 ms, so unless it fires hard and often it cannot hold the other side down for a whole stroke.'
+            : fullStrength
+              ? 'Each side still fires mostly on its own schedule. Your inhibition is there, but it does not reliably hold the other side down.'
+              : 'Each side still fires mostly on its own schedule. Your inhibition is there, but not strong enough to hold the other side down reliably.' };
       else if (!often) fail = { id: 'stuck', text: 'The sides take turns too rarely: one holds the body bent for a second or more before letting go.' };
       return { pass: !fail, readouts, fail };
     },
@@ -689,7 +735,7 @@ const swim = {
   title: 'Swim',
   engine: 'spiking',
   client: 'Lamprey spinal cord',
-  job: 'The brainstem sends a steady drive to both sides of the spinal cord. Make the left and right sides take turns, so the body bends one way and then the other and the animal swims, at a slow drive and a fast one.',
+  job: 'The brainstem sends a steady drive to both sides of the spinal cord. Make the left and right sides take turns, so the body bends one way and then the other and the animal swims, at a slow drive and a fast one: at least one left-right cycle every two seconds, and neither side firing more than about twice as much as the other.',
   palette: motifPalette(['ein', 'cin', 'pv']),
   rules: ['inputs-excite'],
   start: swimStart,
@@ -697,7 +743,8 @@ const swim = {
   view: 'swim',
   hints: [
     'While one side fires, the other should be held quiet. Each side tires after a burst of firing; what happens to the other side then?',
-    'An excitatory cell cannot inhibit. Let each side excite a crossing inhibitory cell that inhibits the other side.',
+    'An excitatory cell cannot inhibit. Let each side excite an inhibitory cell that inhibits the other side.',
+    'If the sides still ignore each other, the inhibition may be too brief to hold a side down between its own spikes. Compare how long each inhibitory cell\'s inhibition lasts.',
   ],
   reveal: {
     title: 'Half-centres',
@@ -711,12 +758,13 @@ const swim = {
       card: { q: 'What is a half-centre oscillator?', a: 'Two groups of cells that inhibit each other, so they fire in turn' } },
     { id: '3-5-b',
       text: 'Each burst ends because the active side {0}, releasing the other side from inhibition.',
-      blanks: [{ answer: 'tires', options: ['tires', 'is excited', 'is cut'] }],
-      card: { q: 'In a half-centre oscillator, why does each burst end?', a: 'The active side tires (adaptation), so its inhibition of the other side fades' } },
+      blanks: [{ answer: 'slows and stops (adaptation)', options: ['slows and stops (adaptation)', 'is excited by the other side', 'loses its drive'] }],
+      card: { q: 'In a half-centre oscillator, why does each burst end?', a: 'The active side adapts (here a calcium-activated potassium current builds up) and slows and stops, so its inhibition of the other side fades' } },
     { id: '3-5-c',
       text: 'Graham Brown proposed the half-centre in {0}, after showing that a cat\'s spinal cord can step with its sensory nerves cut.',
       blanks: [{ answer: '1911', options: ['1871', '1911', '1971'] }],
-      card: { q: 'Who proposed the half-centre model of the spinal rhythm, and when?', a: 'Thomas Graham Brown, 1911' } },
+      card: { q: 'Who proposed the half-centre model of the spinal rhythm, and when?', a: 'Thomas Graham Brown, 1911' },
+      told: true },
     { id: '3-5-d',
       text: 'In the swimming lamprey, the crossing inhibitory cells release {0}.',
       blanks: [{ answer: 'glycine', options: ['glycine', 'dopamine', 'acetylcholine'] }],
@@ -745,7 +793,7 @@ const swim = {
 //
 // A sensory line drives the reader at strength 3, but a SOM cell kept busy by local
 // activity (opts.bias 2, ~20 Hz) holds it shut with GABA-A 3. Pass: with the attention line
-// on, the reader relays at least half the sensory spikes; without it, almost none; and
+// on, the reader relays at least 30% of the sensory spikes; without it, almost none; and
 // attention alone does not fire it. Sensory spikes followed (no attention -> attention):
 //   attention -> VIP -> SOM, 2/1..2/3     0 -> 0.50-0.67      3/x  0 -> 0.75-0.83   -> pass
 //   VIP 1/x                               0 -> 0.17 (VIP barely fires)            -> 'shut'
@@ -774,20 +822,30 @@ function gateTest(name, inputs, want) {
     check(r, { m, ports, build }) {
       const follow = inputs.sens ? m.followRatio(r, ports.out, 'sens', 100, 700) : null;
       const outHz = m.rate(r, ports.out, 100, 700), somHz = m.rate(r, ports.som, 100, 700);
+      // Judge on the whole percentage shown, so the readout and the verdict never disagree.
+      const pct = follow == null ? null : Math.round(follow * 100);
       const readouts = [];
-      if (follow != null) readouts.push({ label: 'sensory spikes relayed', value: `${Math.round(follow * 100)}%`, ok: want === 'open' ? follow >= 0.35 : follow <= 0.1 });
+      if (follow != null) readouts.push({ label: 'sensory spikes relayed', value: `${pct}%`, ok: want === 'open' ? pct >= 30 : pct <= 10 });
       else readouts.push({ label: 'reader', value: `${Math.round(outHz)} Hz`, ok: outHz <= 3 });
       readouts.push({ label: 'SOM cell', value: `${Math.round(somHz)} Hz` });
       let fail = null;
-      if (want === 'shut' && follow > 0.1) fail = { id: 'leaks', text: 'The sensory signal gets through with no attention asked for. The gate should stay shut until the attention line is active.' };
+      if (want === 'shut' && pct > 10) fail = { id: 'leaks', text: 'The sensory signal gets through with no attention asked for. The gate should stay shut until the attention line is active.' };
       else if (want === 'quiet' && outHz > 3) fail = { id: 'fires-alone', text: 'The reader fires to the attention signal itself. It should relay the sensory signal, not make up its own.' };
-      else if (want === 'open' && follow < 0.35) {
-        const inh = inhibitoryIds(build).length > 0;
-        fail = { id: 'shut', text: somHz >= 8 && inh
-          ? 'Attention arrives, but the SOM cell keeps firing and the gate stays mostly shut. Right idea, too weak.'
-          : somHz >= 8
-            ? 'Attention arrives, but the SOM cell keeps firing and its inhibition still wins. Adding excitation to the reader is not enough to open the gate.'
-            : 'The SOM cell is quiet, yet the sensory signal still does not get through.' };
+      else if (want === 'open' && pct < 30) {
+        const inh = inhibitoryIds(build);
+        const onSom = build.edges.filter((e) => inh.includes(e.from) && e.to === 'som');
+        const chain = build.edges.filter((e) => onSom.some((o) => o.from === e.to)).concat(onSom);
+        fail = { id: 'shut', text: !build.edges.some((e) => e.from === 'att')
+          ? 'Nothing listens to the attention line yet, so the SOM cell keeps firing and holds the reader shut.'
+          : somHz < 8
+            ? 'The SOM cell is quiet, yet the sensory signal still does not get through.'
+            : onSom.length
+              ? chain.every((e) => e.strength >= 3)
+                ? 'Attention arrives, but the SOM cell keeps firing and the gate stays mostly shut.'
+                : 'Attention arrives, and the SOM cell is held back a little, but not enough: it keeps firing and the gate stays mostly shut.'
+              : inh.length
+                ? 'Attention arrives, but the SOM cell keeps firing and its inhibition still holds the reader shut.'
+                : 'Attention arrives, but the SOM cell keeps firing and its inhibition still wins. Adding excitation to the reader is not enough to open the gate.' };
       }
       return { pass: !fail, readouts, fail };
     },
@@ -800,7 +858,7 @@ const openTheGate = {
   title: 'Open the gate',
   engine: 'spiking',
   client: 'Neocortex, layer 2/3',
-  job: 'A busy SOM cell keeps the reader shut. Let the sensory signal through only while the attention line is active: relay at least a third of the sensory spikes then, almost none otherwise, and never fire for attention alone.',
+  job: 'A busy SOM cell keeps the reader shut. Let the sensory signal through only while the attention line is active: relay at least 30% of the sensory spikes then, at most 10% otherwise, and never fire for attention alone (3 spikes a second at most).',
   palette: motifPalette(['pyr', 'vip']),
   rules: ['inputs-excite'],
   start: gateStart,
@@ -816,22 +874,19 @@ const openTheGate = {
   ],
   reveal: {
     title: 'Disinhibition',
-    text: 'Inhibiting an inhibitor opens a gate without adding any excitation of its own, so the cell relays its input faithfully instead of firing on its own. In cortex, inputs from other areas and from the brain\'s arousal systems excite VIP cells in the upper layers; VIP cells inhibit SOM cells, and SOM cells release their hold on the pyramidal cells\' dendrites. In mice, whisking or running switches this gate on (Lee and colleagues, 2013; Fu and colleagues, 2014). The basal ganglia use the same trick on a larger scale: their output nuclei hold the thalamus under constant inhibition, and the striatum inhibits them to release a chosen movement. That circuit comes in chapter 5.',
+    text: 'Inhibiting an inhibitor opens a gate without adding any excitation of its own, so the cell passes on its own input instead of firing to the attention signal. In cortex, inputs from other areas and from the brain\'s arousal systems excite VIP cells in the upper layers; VIP cells inhibit SOM cells, and SOM cells release their hold on the pyramidal cells\' dendrites. In mice, whisking or running switches this gate on (Lee and colleagues, 2013; Fu and colleagues, 2014). The basal ganglia use the same trick on a larger scale: their output nuclei hold the thalamus under constant inhibition, and the striatum inhibits them to release a chosen movement. That circuit comes in chapter 5.',
   },
   unlocks: [],
   notebook: [
     { id: '3-6-a',
       text: 'VIP interneurons mostly inhibit {0} interneurons.',
       blanks: [{ answer: 'SOM', options: ['SOM', 'pyramidal', 'motor'] }],
-      card: { q: 'What do VIP interneurons mostly inhibit?', a: 'SOM interneurons (so exciting VIP cells disinhibits pyramidal cells)' } },
+      card: { q: 'What do VIP interneurons mostly inhibit?', a: 'SOM interneurons (so exciting VIP cells disinhibits pyramidal cells)' },
+      told: true },
     { id: '3-6-b',
       text: 'Inhibiting an inhibitor opens a gate. This is called {0}.',
       blanks: [{ answer: 'disinhibition', options: ['disinhibition', 'feedback', 'adaptation'] }],
       card: { q: 'What is disinhibition?', a: 'Inhibiting an inhibitory cell, which releases its targets' } },
-    { id: '3-6-c',
-      text: 'In the basal ganglia, the output nuclei inhibit the thalamus all the time, and the striatum {0} them to let a movement through.',
-      blanks: [{ answer: 'inhibits', options: ['inhibits', 'excites', 'ignores'] }],
-      card: { q: 'How does the striatum release a movement through the basal ganglia?', a: 'By inhibiting the output nuclei (GPi/SNr), which disinhibits the thalamus' } },
   ],
   experiment: {
     id: '3-6-x',
@@ -862,6 +917,8 @@ const openTheGate = {
 // (all-to-all recurrent edges among the three, cue 100 Hz for 100 ms):
 //   NMDA 3 all to all + clear -> PV -> cells (2/2, 3/3 or GABA-B)   ~58 Hz, silent after -> pass
 //   NMDA 1-2, AMPA 1-3               0 (forgets at once)                                 -> 'forgets'
+//   NMDA 3 ring or hub (not all to all), NMDA 2 + AMPA 1 -> 'forgets'; NMDA 2 + AMPA 2 ~105 Hz
+//   -> 'runaway'. Cell bias 0.85-1.0 changes none of this: persistence needs NMDA 3 all to all.
 //   NMDA 3 plus AMPA 1               ~110 Hz, runaway                                    -> 'runaway'
 //   NMDA 3 + feedback PV             0: persistence is all-or-none                       -> 'forgets'
 //   NMDA 3 with no clear path        never stops                                         -> 'stuck'
@@ -892,13 +949,25 @@ function hold({ rec = [['nmda', 3]], clear = { type: 'pv', s1: 3, s2: 3, back: '
 const CUE = (t) => ({ kind: 'poisson', hz: 100, start: t, end: t + 100 });
 const CLEAR = (t) => ({ kind: 'regular', hz: 200, start: t, end: t + 50 });
 
+// Diagnose a memory that is not held. Recurrent edges among the three cells decide the line:
+// none; fast (AMPA) only; slow (NMDA) but not from both others to every cell; slow but weak.
+// AMPA-only recurrence dies here (unlike 3-2's runaway) because the shared cue makes the three
+// cells fire at the same moments: their 2 ms AMPA reaches the others during the refractory
+// period and raised threshold that follow their own spikes. In 3-2 the cells' inputs were
+// independent, so they fired out of step and AMPA could keep them going.
 function holdFail(r, m, ids, build, early) {
-  if (r.flags.runaway) return { id: 'runaway', text: 'The cells fire flat out: the memory has become a seizure.' };
+  if (r.flags.runaway) return { id: 'runaway', text: 'The cells fire flat out, above 100 spikes a second: the memory has become a seizure.' };
   const fbInh = build.edges.some((e) => ids.includes(e.from) && INHIBITORY.has(typeOf(build, e.to)));
   if (fbInh) return { id: 'forgets', text: 'The activity dies away. Holding activity is all or nothing here: inhibition that grows with the cells\' own firing tips them back to silence.' };
+  const rec = build.edges.filter((e) => ids.includes(e.from) && ids.includes(e.to) && e.from !== e.to);
+  if (!rec.length) return { id: 'forgets', text: 'The activity dies as soon as the cue ends. Once the cue has gone, nothing excites the cells.' };
+  const slow = rec.filter((e) => e.receptor === 'nmda');
+  if (!slow.length) return { id: 'forgets', text: 'The cells excite each other, yet the activity dies as soon as the cue ends. The cue makes all three fire at the same moments, so each one\'s fast excitation reaches the others while they are still recovering from their own spikes, and it is over within a few ms.' };
+  const everyPair = ids.every((q) => ids.every((p) => p === q || slow.some((e) => e.from === p && e.to === q)));
+  if (!everyPair) return { id: 'forgets', text: 'The activity dies away after the cue. Not every cell gets slow excitation from both of the others, and what there is cannot keep them going.' };
   return { id: 'forgets', text: early > 5
-    ? 'The cells hold on for a moment after the cue, then the activity fades. They need to keep each other going for longer.'
-    : 'The activity dies as soon as the cue ends. Nothing keeps it going.' };
+    ? 'The cells hold on for a moment after the cue, then the activity fades: their slow excitation of each other is not strong enough to keep them going.'
+    : 'The activity dies soon after the cue ends: the cells\' slow excitation of each other is not strong enough to keep them going.' };
 }
 
 const holdTests = [
@@ -911,13 +980,15 @@ const holdTests = [
       const held = late >= 5 && !r.flags.runaway;
       const readouts = [
         { label: 'during the wait', value: `${Math.round(late)} Hz per cell`, ok: held },
-        { label: 'after the clear signal', value: `${Math.round(after)} Hz per cell`, ok: after <= 1 },
+        // Silence after the clear only counts if there was a memory to clear.
+        { label: 'after the clear signal', value: `${Math.round(after)} Hz per cell`, ok: held && after <= 1 },
+        { label: 'busiest moment', value: `${Math.round(r.flags.maxExcHz ?? 0)} Hz per cell`, ok: !r.flags.runaway },
       ];
       let fail = null;
       if (before > 0) fail = { id: 'restless', text: 'The cells fire before the cue arrives. There is nothing yet to remember.' };
       else if (!held) fail = holdFail(r, m, ids, build, early);
       else if (after > 1) fail = { id: 'stuck', text: inhibitoryIds(build).length
-        ? 'The memory holds, but the clear signal does not stop it. Right idea, too weak.'
+        ? 'The memory holds, but the clear signal does not stop it: it does not silence all three cells at once.'
         : 'The memory holds, but nothing can clear it. It will last for ever.' };
       return { pass: !fail, readouts, fail };
     },
@@ -942,7 +1013,7 @@ const holdTests = [
       const gap = m.meanRate(r, ids, 950, 1100), second = m.meanRate(r, ids, 1500, 2000), early = m.meanRate(r, ids, 1250, 1500);
       const ok2 = second >= 5 && !r.flags.runaway;
       const readouts = [
-        { label: 'after clearing', value: `${Math.round(gap)} Hz per cell`, ok: gap <= 1 },
+        { label: 'after clearing', value: `${Math.round(gap)} Hz per cell`, ok: gap <= 1 && m.meanRate(r, ids, 400, 800) >= 5 },
         { label: 'holding the new cue', value: `${Math.round(second)} Hz per cell`, ok: ok2 },
       ];
       let fail = null;
@@ -961,7 +1032,7 @@ const holdThatThought = {
   title: 'Hold that thought',
   engine: 'spiking',
   client: 'Prefrontal cortex',
-  job: 'A brief cue fires these three cells. Keep them firing after the cue has gone, for more than a second, until the clear signal arrives; then they should fall silent, ready for the next cue. No runaway.',
+  job: 'A brief cue fires these three cells. Keep them firing (at least 5 spikes a second) after the cue has gone, for more than a second, until the clear signal arrives; then they should fall silent, ready for the next cue. No runaway: no more than 100 spikes a second per cell.',
   palette: motifPalette(['pyr', 'pv', 'som']),
   rules: ['inputs-excite'],
   start: holdStart,
@@ -969,12 +1040,12 @@ const holdThatThought = {
   view: null,
   hints: [
     'Once the cue has gone, the only thing that can keep the cells firing is each other.',
-    'Fast excitation fades between spikes. Which receptor lingers for about 100 ms? Every cell will need it from both of the others, at full strength.',
+    'The cue makes the cells fire in step, so fast excitation between them arrives while they are recovering from their own spikes. Which receptor lasts about 100 ms? Every cell will need it from both of the others, at full strength.',
     'To clear the memory, the clear line must silence all three cells at once, briefly.',
   ],
   reveal: {
     title: 'Persistent activity',
-    text: 'Cells that excite one another strongly enough can keep firing after their input has gone, holding a memory as activity. Joaquin Fuster (1971) and Patricia Goldman-Rakic\'s laboratory (Funahashi and colleagues, 1989) found such cells in the prefrontal cortex of monkeys: they fire throughout a delay of several seconds while the monkey keeps a cue in mind. Xiao-Jing Wang argued that slow NMDA receptors make this activity stable (1999), and blocking NMDA receptors in monkey prefrontal cortex reduces the delay firing (Wang and colleagues, 2013). Here the memory is all or nothing and the cells fire fast; real circuits hold it at modest rates, balanced by inhibition.',
+    text: 'Cells that excite one another strongly enough can keep firing after their input has gone, holding a memory as activity. Joaquin Fuster (1971) and Patricia Goldman-Rakic\'s laboratory (Funahashi and colleagues, 1989) found such cells in the prefrontal cortex of monkeys: they fire throughout a delay of several seconds while the monkey keeps a cue in mind. Xiao-Jing Wang argued that slow NMDA receptors make this activity stable (1999), and blocking NMDA receptors in monkey prefrontal cortex reduces the delay firing (Wang and colleagues, 2013). Here the memory is all or nothing and the cells fire fast; real circuits hold it at modest rates, balanced by inhibition. Fast AMPA excitation can keep cells going too, as long as they fire out of step; after a shared cue the cells fire together, and only slow excitation lasts long enough to carry them past their own recovery.',
   },
   unlocks: [],
   notebook: [
@@ -985,11 +1056,12 @@ const holdThatThought = {
     { id: '3-7-b',
       text: 'Slow {0} receptors suit holding activity better than fast AMPA receptors.',
       blanks: [{ answer: 'NMDA', options: ['NMDA', 'GABA-A', 'GABA-B'] }],
-      card: { q: 'Why are NMDA receptors thought to matter for persistent activity?', a: 'They last about 100 ms, bridging the gaps between spikes so recurrent excitation does not die out' } },
+      card: { q: 'Why are NMDA receptors thought to matter for persistent activity?', a: 'Their excitation lasts about 100 ms, bridging the gaps between spikes so recurrent excitation does not die out' } },
     { id: '3-7-c',
       text: 'Cells in {0} cortex keep firing while a monkey holds a cue in mind through a delay.',
       blanks: [{ answer: 'prefrontal', options: ['prefrontal', 'primary visual', 'motor'] }],
-      card: { q: 'Where did Fuster and Goldman-Rakic find delay-period activity?', a: 'Prefrontal cortex' } },
+      card: { q: 'Where did Fuster and Goldman-Rakic find delay-period activity?', a: 'Prefrontal cortex' },
+      told: true },
   ],
   experiment: {
     id: '3-7-x',
@@ -997,12 +1069,13 @@ const holdThatThought = {
     options: ['hold on as before', 'stop firing soon after the cue ends', 'run away'], answer: 1,
     build: { nodes: hold().nodes, edges: hold().edges.filter((e) => e.receptor !== 'nmda') },
     test: 0,
-    after: 'Without NMDA receptors the cells stop as soon as the cue ends: fast AMPA excitation alone fades between spikes. Blocking NMDA receptors in monkey prefrontal cortex likewise weakens delay activity.',
+    after: 'Without NMDA receptors the cells stop as soon as the cue ends: the cue fires them in step, and their fast AMPA excitation of each other is over before they can fire again. Blocking NMDA receptors in monkey prefrontal cortex likewise weakens delay activity.',
     card: { q: 'What happens to prefrontal delay activity when NMDA receptors are blocked?', a: 'It weakens or collapses' },
   },
   reference: hold(),
   wrong: [
     { name: 'AMPA instead of NMDA', build: hold({ rec: [['ampa', 3]] }), failId: 'forgets' },
+    { name: 'no recurrence', build: hold({ rec: [] }), failId: 'forgets' },
     { name: 'NMDA too weak', build: hold({ rec: [['nmda', 2]] }), failId: 'forgets' },
     { name: 'NMDA and AMPA', build: hold({ rec: [['nmda', 3], ['ampa', 1]] }), failId: 'runaway' },
     { name: 'no clear path', build: hold({ clear: null }), failId: 'stuck' },

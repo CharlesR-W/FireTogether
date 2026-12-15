@@ -45,6 +45,9 @@ part's parameters and its player-facing text. Common fields:
   where: 'cortex, hippocampus',      // optional: where it is found
   tau: 8,                            // optional: characteristic time in ms, for the timescale ruler
   tauLabel: '8 ms',                  // optional display string for it
+  tauSlow: 3 * 86400e3,              // optional: a second, slow time in ms (e.g. days-scale adaptation);
+  tauSlowLabel: '~3 days',           //   the ruler draws a second, dashed tick "<name> adapts". Without it,
+                                     //   params.tauSlow (days) is used when params.adapt > 0
   sign: +1 | -1 | 0,                 // cells/populations: transmitter sign (Dale). receptors: effect sign
   transmitter: 'glu' | 'gaba' | 'ach' | 'da' | 'ne' | '5ht' | ...,  // cells, populations, receptors
   params: { ... }                    // engine-specific numbers
@@ -222,7 +225,10 @@ you need; keep them general and tested. For rhythms in short runs prefer
     { id: '3-4-a',
       text: 'The period of gamma is set by the decay of {0} inhibition.',
       blanks: [{ answer: 'GABA-A', options: ['AMPA', 'NMDA', 'GABA-A', 'GABA-B'] }],
-      card: { q: 'What sets the period of the gamma rhythm (PING)?', a: 'Decay time of GABA-A inhibition (~10-25 ms)' } }
+      card: { q: 'What sets the period of the gamma rhythm (PING)?', a: 'Decay time of GABA-A inhibition (~10-25 ms)' } },
+    // optional told: true -- a fact the reveal told, which the player did not see happen.
+    // The debrief and notebook mark it quietly ("told"); the Anki export leaves it out
+    // unless the player ticks "include told" (makeCards(..., { includeTold: true })).
   ],
   // Optional. Shown in the debrief before the statements: predict, then see.
   experiment: {
@@ -258,7 +264,10 @@ const out = runLevel(level, build);
 // { errors: [{ rule: 'dale', text }],     // from validate(); if any, tests are not run
 //   tests: [{ name, pass, readouts, fail, result, ms }],
 //   pass: boolean,
-//   score: { cells, edges, energy } }     // player-placed parts only
+//   score: { cells, edges, energy } }     // player-placed parts only; plus channels (all channels
+//                                         // fitted to any cell) on levels whose palette offers channels.
+//                                         // The interface shows it in the score, attempts and debrief, and
+//                                         // keeps the best of it like the other fields.
 ```
 
 `validate(level, build)` enforces: only palette parts, limits, fixed nodes
@@ -280,7 +289,8 @@ For tools and tests the page exposes `window.FT`:
 `FT.open(levelId)`, `FT.setBuild(build)`, `FT.getBuild()`, `FT.run()` (returns
 the `runLevel` output), `FT.state()`. Also `FT.levels()` (id, title, engine,
 chapter, view of each level), `FT.level()` (the open level) and
-`FT.levelEntries()` (every statement and experiment id of the current levels).
+`FT.levelEntries()` (every statement and experiment id of the current levels),
+`FT.toldEntries()` (the statement ids marked `told`).
 
 URL parameters: `?level=3-4` opens a level, `&unlock` opens every level,
 `&ref` loads the level's reference build (spoiler; for tools), `&reset` wipes
@@ -290,7 +300,8 @@ Save: `localStorage['firetogether.v1']` =
 `{ levels: { [id]: { solved, best: {cells, edges, energy}, build, attempts: [] } }, notebook: { [stmtId]: true }, settings: {} }`.
 Additions: `notebook[experimentId] = true` once an experiment has been seen,
 `levels[id].experiment = { id, picked, right }` (the prediction made), and
-`settings.tourDone` (the first-level pointer has been shown). Saved builds are
+`settings.tourDone` (the first-level pointer has been shown), `settings.exportTold`
+(include told statements in the flashcard export). Saved builds are
 repaired on load against the current level (unknown parts, missing fixed nodes
 and dangling synapses are dropped or restored), so levels may change freely.
 

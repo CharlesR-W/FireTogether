@@ -140,6 +140,8 @@
 //             input is active (above its resting rate) together with excess
 //             activity of a "teacher" (params.teacher: io) projecting to the
 //             same target; with input alone it slowly strengthens back.
+//             Weakening reads a trace of the input that lags it by ~tauTrace
+//             (50 ms), so input just before the teacher's signal counts most.
 // Plasticity is on during stimulus.train and the recorded run (or only inside
 // stimulus.learn windows [[t0, t1], ...]); never while settling.
 //
@@ -199,7 +201,7 @@ export const RULES = {
   hebb: { eta: 0.03 },
   antihebb: { eta: 0.01, relax: 1e-4 },
   gated: { eta: 0.01, tauElig: 1000 },
-  cf: { eta: 0.004, ltp: 0.0003, w0: 3 },
+  cf: { eta: 0.004, ltp: 0.0003, w0: 3, tauTrace: 50 },
 };
 const DRUG_K = { agonist: 3, antagonist: 6, antagonistFast: 4, reuptake: 3, enzyme: 0.8, precursor: 2, releaser: 1.5 };
 
@@ -329,6 +331,7 @@ function compile(build, dt) {
       wfix: interp(W_FAST, strength), rule, w0,
       W: rule ? new Float64Array(np).fill(w0) : null,
       elig: rule === 'gated' ? new Float64Array(np) : null,
+      tr: rule === 'cf' && RULES.cf.tauTrace ? new Float64Array(np) : null,
       eta: (ed.eta ?? 1) * (rule ? RULES[rule].eta : 0),
     };
     edges.push(E);
@@ -594,7 +597,9 @@ function makeSim(build, stimulus, opts) {
         } else if (E.rule === 'cf') {
           const teach = B.teach ? clip2(B.teach[E.tj[q]]) : 0;
           const ex = clip2(E.x[q] - E.A.u0 * (1 - E.A.loss));
-          dW = -E.eta * ex * teach * W[q] + R.ltp * (E.eta / R.eta) * ex * (3 - W[q]);
+          let exT = ex; // a lagging trace: input just before the teacher counts most
+          if (E.tr) { E.tr[q] += (ex - E.tr[q]) * dt / R.tauTrace; exT = E.tr[q]; }
+          dW = -E.eta * exT * teach * W[q] + R.ltp * (E.eta / R.eta) * ex * (3 - W[q]);
         }
         W[q] = Math.min(3, Math.max(0, W[q] + dW * dt));
       }

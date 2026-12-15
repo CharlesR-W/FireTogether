@@ -67,6 +67,8 @@ export function runLevel(level, build) {
   const errors = validate(level, build);
   const pNodes = playerNodes(level, build), pEdges = playerEdges(level, build);
   const score = { cells: pNodes.length, edges: pEdges.length, energy: 0 };
+  // On levels that offer channels, every channel fitted to any cell counts (fewer is better).
+  if (level.palette?.channels?.length) score.channels = (build.nodes || []).reduce((k, n) => k + (n.channels?.length || 0), 0);
   if (errors.length) return { errors, tests: [], pass: false, score };
   const ids = pNodes.map((n) => n.id);
   const tests = (level.tests || []).map((t) => runTest(level, t, build));

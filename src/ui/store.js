@@ -178,5 +178,8 @@ export function referenceScore(level) {
 export function countScore(level, build) {
   const startEdges = new Set((level.start?.edges || []).map((e) => e.id));
   const startNodes = new Set((level.start?.nodes || []).map((n) => n.id));
-  return { cells: build.nodes.filter((n) => !n.fixed && !startNodes.has(n.id)).length, edges: build.edges.filter((e) => !startEdges.has(e.id)).length };
+  const sc = { cells: build.nodes.filter((n) => !n.fixed && !startNodes.has(n.id)).length, edges: build.edges.filter((e) => !startEdges.has(e.id)).length };
+  // as runLevel: on levels that offer channels, every channel fitted to any cell counts
+  if (level.palette?.channels?.length) sc.channels = build.nodes.reduce((k, n) => k + (n.channels?.length || 0), 0);
+  return sc;
 }

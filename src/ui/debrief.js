@@ -44,7 +44,7 @@ export function openDebrief(ctx) {
       h('div', { class: 'kicker ok' }, 'All tests passed'),
       h('h2', null, level.reveal?.title || 'Solved'),
       h('p', { class: 'reveal-text' }, level.reveal?.text || ''),
-      h('div', { class: 'score-line' }, cmp('cells', 'cells'), cmp('edges', 'synapses'), cmp('energy', 'energy')),
+      h('div', { class: 'score-line' }, cmp('cells', 'cells'), cmp('edges', 'synapses'), sc?.channels != null || ref?.channels != null ? cmp('channels', 'channels') : null, cmp('energy', 'energy')),
       (level.unlocks || []).filter((id) => ctx.parts[id]).length ? h('div', { class: 'unlocks' }, h('span', { class: 'kicker' }, 'Unlocked'),
         ...level.unlocks.filter((id) => ctx.parts[id]).map((id) => h('span', { class: 'chipline' }, glyphIcon(ctx.parts, id, 18), ctx.parts[id].name))) : null,
       h('div', { class: 'actions' }, stay, go));
@@ -81,8 +81,9 @@ export function openDebrief(ctx) {
     const skip = h('button', { class: 'btn', type: 'button' }, 'Later');
     skip.addEventListener('click', close);
     fill(box,
-      h('div', { class: 'kicker' }, `Debrief · ${i + 1} of ${todo.length}`),
-      h('h2', null, 'What did you just see?'),
+      h('div', { class: 'kicker' }, `Debrief · ${i + 1} of ${todo.length}`,
+        st.told ? h('span', { class: 'told', title: 'A fact from the reveal, not something your circuit showed. Left out of the flashcards unless you ask for it.' }, ' · told') : null),
+      h('h2', null, st.told ? 'What did the reveal tell you?' : 'What did you just see?'),
       line, status,
       h('div', { class: 'actions' }, skip, nextBtn));
     box.querySelector('select')?.focus();

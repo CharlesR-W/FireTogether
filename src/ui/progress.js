@@ -29,3 +29,13 @@ export function nextLevel(levels, id) {
   const i = levels.findIndex((l) => l.id === id);
   return i >= 0 ? levels[i + 1] || null : null;
 }
+
+/** A chapter's house rule as shown to the player: addressed to "you". Rule text
+ *  written about "the player" is turned round here, so it reads right whatever
+ *  the level file says. */
+export function ruleText(chapter) {
+  return String(chapter?.rule ?? '')
+    .replace(/\b([Tt])he player chooses\b/g, (_, t) => (t === 'T' ? 'You choose' : 'you choose'))
+    .replace(/\b([Tt])he player(?:'|’)s\b/g, (_, t) => (t === 'T' ? 'Your' : 'your'))
+    .replace(/\b([Tt])he player\b/g, (_, t) => (t === 'T' ? 'You' : 'you'));
+}

@@ -59,3 +59,12 @@ test('an experiment is recorded in the notebook and on its level, and survives a
   const back = normalise(JSON.parse(JSON.stringify(sv)));
   assert.deepEqual(back.levels['3-4'].experiment, { id: '3-4-x', picked: 2, right: false });
 });
+
+test('channels count in the score when a level offers them', () => {
+  assert.deepEqual(bestOf({ cells: 1, edges: 2, energy: 9, channels: 2 }, { cells: 1, edges: 3, energy: 5, channels: 1 }), { cells: 1, edges: 2, energy: 5, channels: 1 });
+  assert.deepEqual(bestOf({ cells: 1, edges: 2, energy: 9 }, { cells: 2, edges: 1, energy: 9 }), { cells: 1, edges: 1, energy: 9 });
+  const s = emptySave();
+  recordAttempt(s, '1-4', { pass: true, score: { cells: 0, edges: 1, energy: 12, channels: 1 }, tests: [] });
+  assert.equal(levelRec(s, '1-4').best.channels, 1);
+  assert.equal(normalise(JSON.parse(JSON.stringify(s))).levels['1-4'].best.channels, 1);
+});

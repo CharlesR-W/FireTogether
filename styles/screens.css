@@ -44,6 +44,11 @@ svg.hero { display: block; opacity: .9; border-left: 1px solid var(--line); padd
 .nb-st .from { color: var(--faint); font-size: 11px; }
 .nb-st .tag { font: 600 9.5px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--bg, #0f1216); background: var(--accent); border-radius: 3px; padding: 1px 5px; vertical-align: 1px; }
 .nb-st .said { color: var(--dim); font-size: 12px; } .nb-st .said.ok { color: var(--pass); }
+/* a fact the reveal told, not one the player saw happen: marked quietly */
+.told { font: italic 11px var(--sans); color: var(--faint); letter-spacing: .03em; }
+.nb-st input:disabled { opacity: .35; }
+.nb-told { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+.nb-told input { accent-color: var(--pass); }
 mark { background: none; color: var(--accent); font-weight: 600; }
 .enc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
 
@@ -90,6 +95,9 @@ select.blank option { color: var(--text); background: var(--panel); }
 .exp-plot > svg { display: block; width: 100%; }
 .exp-plot .empty { color: var(--faint); font-size: 12.5px; padding: 30px; text-align: center; }
 .exp-panel .legend { padding: 0 4px 5px; }
+.exp-panel .legend:empty { display: none; }
+.exp-panel.ref .exp-body { padding-bottom: 4px; }
+.modal.wide .actions { margin-top: 10px; }
 .small { font-size: 11.5px; }
 
 /* help card and first-run pointer */

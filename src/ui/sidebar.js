@@ -17,15 +17,19 @@ export function createSidebar(col, ctx) {
     const atts = rec.attempts || [];
     fill(attList, ...(atts.length ? atts.slice().reverse().map((a) => h('div', { class: `att${a.pass ? ' pass' : ''}` },
       h('span', { class: 'n' }, `#${a.n}`), h('span', { class: 'tx' }, a.pass ? 'passed ✓' : a.text),
-      a.pass && a.score ? h('span', { class: 'sc' }, `${a.score.cells}c ${a.score.edges}s ${a.score.energy}e`) : null))
+      a.pass && a.score ? h('span', { class: 'sc', title: 'cells, synapses, channels, energy' }, `${a.score.cells}c ${a.score.edges}s ${a.score.channels != null ? `${a.score.channels}ch ` : ''}${a.score.energy}e`) : null))
       : [h('div', { class: 'none' }, 'No runs yet.')]));
 
-    const now = ctx.score(), best = rec.best, ref = ctx.refScore();
+    // the brain's numbers only after a pass: before that they give away the shape of the answer
+    const passed = ctx.solved();
+    const now = ctx.score(), best = rec.best, ref = passed ? ctx.refScore() : null;
     const cell = (v, other) => h('td', { class: v != null && other != null && v <= other ? 'better' : '' }, v ?? '—');
-    const line = (label, k) => h('tr', null, h('td', null, label), cell(now?.[k], ref?.[k]), h('td', null, best?.[k] ?? '—'), h('td', null, ref?.[k] ?? '—'));
+    const line = (label, k) => h('tr', null, h('td', null, label), cell(now?.[k], ref?.[k]), h('td', null, best?.[k] ?? '—'), passed ? h('td', null, ref?.[k] ?? '—') : null);
     fill(score, h('h3', null, 'Score', h('span', { class: 'sub' }, '· lower is better')),
-      h('table', null, h('tr', null, h('th', null, ''), h('th', null, 'now'), h('th', null, 'best'), h('th', null, 'brain')),
-        line('cells', 'cells'), line('synapses', 'edges'), line('energy', 'energy')),
+      h('table', null, h('tr', null, h('th', null, ''), h('th', null, 'now'), h('th', null, 'best'), passed ? h('th', null, 'brain') : null),
+        line('cells', 'cells'), line('synapses', 'edges'),
+        [now, best, ref].some((x) => x?.channels != null) ? line('channels', 'channels') : null, line('energy', 'energy')),
+      passed ? null : h('div', { class: 'note' }, 'Pass the level to compare with the brain’s own circuit.'),
       h('div', { class: 'note' }, ctx.level?.engine === 'rate' ? 'Energy is the activity of your parts over all tests.' : 'Energy is the spikes your cells fired over all tests.'));
 
     const hs = ctx.level.hints || [];

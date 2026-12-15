@@ -4,6 +4,7 @@
 // one above the other. Right or wrong, the observation goes into the notebook.
 import { h, fill } from './dom.js';
 import { plotResult, readoutEls, legendEls, resolveShow } from './scope.js';
+import { shortName } from './theme.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const portsOf = (b) => Object.fromEntries((b.nodes || []).filter((n) => n.port).map((n) => [n.port, n.id]));
@@ -23,6 +24,18 @@ export function describeChange(ref, alt, parts = {}) {
   if (removed.length) out.push(`without ${group(removed.map(nm)).join(', ')}`);
   if (added.length) out.push(`with ${group(added.map(nm)).join(', ')} added`);
   for (const n of retyped) out.push(`${nm(refN.get(n.id))} → ${parts[n.type]?.name || n.type}`);
+  // channels fitted to a cell kept in both (a node without its own list has its part's preset)
+  const chans = (n) => new Set(n.channels || parts[n.type]?.params?.channels || []);
+  const cn = (id) => (parts[id] ? shortName(parts[id]) : id);
+  for (const n of altN.values()) {
+    const r = refN.get(n.id);
+    if (!r || r.type !== n.type) continue;
+    const before = chans(r), after = chans(n);
+    const gone = [...before].filter((c) => !after.has(c)).map(cn), more = [...after].filter((c) => !before.has(c)).map(cn);
+    const who = `the ${nm(n).replace(/^the /i, '')}`.replace(/^the ([A-Z])(?=[a-z])/, (_, c) => `the ${c.toLowerCase()}`);
+    if (gone.length) out.push(`${gone.join(' and ')} removed from ${who}`);
+    if (more.length) out.push(`${more.join(' and ')} added to ${who}`);
+  }
   const gone = new Set(removed.map((n) => n.id));
   const swaps = new Map(), str = [], other = [];
   let lostEdges = 0, newEdges = 0;
@@ -105,7 +118,7 @@ export function experimentStep(box, ctx) {
     if (cancelled) return;
     btns.forEach((bt, k) => { bt.classList.toggle('right', k === exp.answer); bt.classList.toggle('wrong', k === i && !right); });
     ctx.onRecord({ picked: i, right });
-    // room for the rows the test shows; the modal scrolls if both do not fit
+    // room for the rows the test shows; drawPair trims this if the modal would scroll
     const nShow = resolveShow(level.reference, test.scope?.show).length;
     const learns = (level.reference.edges || []).some((e) => e.rule && e.rule !== 'none');
     const need = 110 + nShow * 12 + (learns ? 60 : 0);
@@ -116,8 +129,8 @@ export function experimentStep(box, ctx) {
     fill(status,
       right ? h('span', { class: 'ok' }, `Your prediction was right: ${exp.options[i]}.`)
         : h('span', null, h('span', { class: 'bad' }, `You predicted “${exp.options[i]}”.`), ` In fact: ${exp.options[exp.answer]}.`),
-      exp.after ? h('p', { class: 'exp-after' }, exp.after) : null,
-      h('div', { class: 'dim small' }, 'Saved to your notebook ✓'));
+      h('span', { class: 'dim small' }, ' Saved to your notebook ✓'),
+      exp.after ? h('p', { class: 'exp-after' }, exp.after) : null);
     go.disabled = false; go.focus();
   }
 
@@ -132,7 +145,9 @@ export function experimentStep(box, ctx) {
     return { el: box2, plot, leg, run, build, H };
   }
 
-  /** Draw both plots with the same label width and scale, so they compare by eye. */
+  /** Draw both plots with the same label width and scale, so they compare by eye.
+   *  One legend serves both. If the modal would scroll, the plots give up height
+   *  (down to about three quarters of what they asked for) so it fits. */
   function drawPair(pa, pb) {
     requestAnimationFrame(() => {
       if (cancelled) return;
@@ -142,7 +157,13 @@ export function experimentStep(box, ctx) {
         const first = live.map((p) => draw(p));
         const L = Math.max(...first.map((q) => q.L)), his = first.map((q) => q.hi).filter((x) => x != null);
         const hi = his.length ? Math.max(...his) : undefined;
-        live.forEach((p) => { const q = draw(p, { L, hi }); p.plot.append(q.svg); fill(p.leg, ...legendEls(q)); });
+        if (first.length) fill(pb.leg, ...legendEls(first[first.length - 1]));
+        const over = box.scrollHeight - box.clientHeight;
+        if (over > 0) for (const p of [pa, pb]) {
+          p.H = Math.max(Math.min(p.H, 120), Math.round(p.H * 0.74), p.H - Math.ceil(over / 2));
+          p.plot.style.height = `${p.H}px`;
+        }
+        live.forEach((p) => p.plot.append(draw(p, { L, hi }).svg));
       } catch (e) { console.error(e); for (const p of live) p.plot.append(h('div', { class: 'empty' }, `Could not draw: ${e.message}`)); }
     });
   }

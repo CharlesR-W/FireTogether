@@ -99,7 +99,7 @@ export function validate(level, build) {
     if (e.from === e.to && !(pal.self || parts[a.type]?.kind === 'population'))
       add('wiring', 'A cell cannot synapse onto itself here.', { edge: e.id });
     const key = `${e.from}>${e.to}>${e.receptor}`;
-    if (pairs.has(key)) add('wiring', `There is already a ${nameOf(e.receptor)} synapse from ${label(a)} to ${label(b)}.`, { edge: e.id });
+    if (pairs.has(key)) add('wiring', `There is already ${/^([AEIOU]|NMDA)/.test(nameOf(e.receptor)) ? 'an' : 'a'} ${nameOf(e.receptor)} synapse from ${label(a)} to ${label(b)}.`, { edge: e.id });
     pairs.add(key);
     const pa = parts[a.type], pb = parts[b.type], pr = parts[e.receptor];
     if (pb?.params?.special) add('wiring', `Nothing can be wired into ${label(b)}.`, { edge: e.id });
@@ -143,7 +143,7 @@ export function validate(level, build) {
       if (pa?.params?.special) add('dale', 'Gap junctions join two cells; an input line cannot make one.', { edge: e.id });
     } else if (pr.transmitter && tx !== pr.transmitter) {
       const what = { glu: 'glutamate', gaba: 'GABA', ach: 'acetylcholine', da: 'dopamine' }[tx] || tx || 'no transmitter';
-      add('dale', `${label(a)} releases ${what}; a ${pr.name} synapse needs ${({ glu: 'glutamate', gaba: 'GABA', ach: 'acetylcholine' })[pr.transmitter] || pr.transmitter}.`, { edge: e.id });
+      add('dale', `${label(a)} releases ${what}; ${/^([AEIOU]|NMDA)/.test(pr.name) ? 'an' : 'a'} ${pr.name} synapse needs ${({ glu: 'glutamate', gaba: 'GABA', ach: 'acetylcholine' })[pr.transmitter] || pr.transmitter}.`, { edge: e.id });
     }
   }
 

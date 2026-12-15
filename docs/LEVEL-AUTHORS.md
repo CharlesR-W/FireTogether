@@ -110,3 +110,47 @@ sending terse job requests.
 The list of levels (id, title, idea, one line each); what each telling failure
 is; enumerator findings; anything you changed in shared files; any level you
 are not happy with and why; and any claim on a card you are less than sure of.
+
+## Revision after the blind playtests
+
+Blind players (shown only what the game shows) solved nearly everything in one
+or two tries, mostly by matching words in the job to words on a part card.
+Failure lines were praised; keep that standard. What to change:
+
+1. **Cards say what a part does to the voltage and when, never the behaviour a
+   job asks for.** "Opens with each spike, closes over ~300 ms, pulls towards
+   the potassium potential" and not "the cell adapts". Rewrite the cards of
+   the parts your chapter introduces accordingly (small edits in
+   `src/engine/parts/*.js`).
+2. **The client must not name the answer** ("CA1 interneurons", "Sinoatrial
+   node"). Name a region that does not give it away; the reveal says where.
+3. **Each level needs one real decision.** If the obvious build at default
+   strength passes first time, the level is a reading exercise. Add a test,
+   an exclusion (a tempting part that spoils a test), a budget, or a
+   combination of two ideas, until the first sensible build fails for a
+   reason that teaches. Do not add difficulty by making strengths touchier.
+4. **Close bypasses.** If a build that skips the level's idea passes, either
+   forbid it with a rule that is true of the brain region, or add a test it
+   fails. The debrief must describe a circuit the player actually built.
+5. **A failure line must diagnose the build in front of it.** One line for
+   every failure is not enough; never say "too weak" at strength 3 or when
+   the cause is a mechanism; never contradict the readouts beside it. Readout
+   ticks (`ok`) only on lines that are part of the pass condition and only
+   when that condition is met; state thresholds in the job.
+6. **Statements only for what was shown.** The player was firm about this.
+   Each notebook statement and card must be something the player saw on the
+   scope, in a readout, in a failure, or in the experiment. A fact that only
+   the reveal tells may have at most one statement per level, marked
+   `told: true` (the notebook labels these and leaves them out of the export
+   by default). Otherwise move it into the reveal prose or cut it. No card
+   may contradict what the simulator shows.
+7. **Consistency across levels**: a later level must not contradict what an
+   earlier one showed (the same wiring behaving oppositely needs a sentence
+   of explanation or a redesign); give one figure for each time constant.
+8. "The brain's" score is now hidden until the level is passed, so it no
+   longer hints at the answer's shape; it should not beat-able by a build that
+   skips the idea.
+
+Apply the corrections in `docs/review/science-ch1-5.md` that concern your
+chapter. Check with `node scripts/play.mjs <id>` (what a blind player sees),
+`npm test`, and `node scripts/ui-check.mjs --only <id>`.

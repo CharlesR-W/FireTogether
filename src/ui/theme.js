@@ -120,3 +120,14 @@ export function tinyName(p, max = 16) {
   const n = shortName(p).replace(/\s+\(.*?\)/g, '').trim() || shortName(p);
   return n.length > max ? n.slice(0, max - 1).trimEnd() + '…' : n;
 }
+
+// Standard abbreviations for the long population names, for the tightest labels
+// (the timescale ruler). Interface-only: the part's own name is used everywhere else.
+const ABBR = {
+  ctxE: 'Ctx pyr', ctxI: 'Ctx inh', thal: 'Thal', trn: 'TRN', d1msn: 'Str D1', d2msn: 'Str D2', gpe: 'GPe', gpi: 'GPi/SNr',
+  stn: 'STN', nac: 'NAc', granule: 'Granule', mli: 'Basket/st.', purkinje: 'Purkinje', dcn: 'DCN', io: 'Inf. olive', ec: 'EC',
+  dg: 'DG', ca3: 'CA3', ca1: 'CA1', vta: 'VTA', snc: 'SNc', vtagaba: 'VTA GABA', lc: 'LC', raphe: 'Raphe', bf: 'Basal fb',
+  tmn: 'TMN', orexin: 'Orexin', vlpo: 'VLPO', adenosine: 'Adenosine',
+};
+/** A very short label: the standard abbreviation if there is one, else tinyName. */
+export const abbrName = (p, max = 12) => (p && ABBR[p.id]) || tinyName(p, max);

@@ -3,6 +3,8 @@
 import { h, s, fill } from './dom.js';
 import { C, glyphIcon, tauText, shortName, receptorColour } from './theme.js';
 import { partCard, partColourClass } from './partcard.js';
+import { ruleText } from './progress.js';
+import { STP } from './inspector.js';
 
 const PLACEABLE = new Set(['cell', 'population', 'modulator']);
 const SECTION = { cells: 'Cells', receptors: 'Synapses', channels: 'Channels', rules: 'Plasticity rules', drugs: 'Drugs' };
@@ -40,7 +42,13 @@ export function renderLeft(col, ctx) {
         k === 'drugs' ? h('span', { class: 'sub' }, '(act everywhere)') : null);
       list.append(head);
       for (const id of ids) list.append(item(k, id));
-      if (k === 'receptors' && pal.stp) list.append(h('div', { class: 'help' }, 'Synapses may be set to depress or facilitate.'));
+      if (k === 'receptors' && pal.stp) {
+        // short-term plasticity is a setting on a synapse, not a part: list what each choice does
+        const kinds = STP.filter(([v]) => v !== 'none' && (pal.stp === true || (Array.isArray(pal.stp) && pal.stp.includes(v))));
+        list.append(h('div', { class: 'h3' }, 'Short-term change', h('span', { class: 'sub' }, '(set on a synapse)')),
+          ...kinds.map(([v, label, , text, blurb]) => h('div', { class: 'part stp', 'data-stp': v, title: text },
+            h('div', { class: 't' }, h('b', null, label), h('span', null, blurb)))));
+      }
     }
     list.append(cardSlot);
     list.append(h('div', { class: 'help' }, 'Drag a part onto the canvas. Drag from a cell’s small handle to another cell to make a synapse. Click a part for its card.'));
@@ -89,7 +97,7 @@ function houseRules(ctx) {
   const chs = ctx.chapters.filter((c) => c.chapter?.rule && (n == null || c.chapter.n <= n));
   if (!chs.length) return h('div', { class: 'dim', style: { fontSize: '12px' } }, 'None yet.');
   return h('div', { class: 'rules' }, ...chs.map((c) => {
-    const el = h('div', { class: `rule${c.chapter.n === n ? ' new' : ''}`, title: c.chapter.rule }, h('span', { class: 'n' }, c.chapter.n), c.chapter.rule);
+    const el = h('div', { class: `rule${c.chapter.n === n ? ' new' : ''}`, title: ruleText(c.chapter) }, h('span', { class: 'n' }, c.chapter.n), ruleText(c.chapter));
     el.addEventListener('click', () => el.classList.toggle('open'));
     return el;
   }));

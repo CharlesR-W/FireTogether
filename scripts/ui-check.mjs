@@ -49,6 +49,14 @@ const levels = await p0.evaluate(() => FT.levels());
 const usingMock = await p0.evaluate(() => FT.state().mock);
 await p0.close();
 console.log(`${levels.length} levels${usingMock ? ' (mock data)' : ''}`);
+if (usingMock && !MOCK) {
+  // The page fell back to stand-ins because a real module failed to load: say why and stop.
+  for (const f of ['../src/levels/index.js', '../src/game/run.js', '../src/engine/index.js']) {
+    try { await import(f); } catch (e) { console.error(`cannot import ${f}:\n  ${e.stack?.split('\n').slice(0, 4).join('\n  ')}`); }
+  }
+  console.error('The page is showing mock data although --mock was not given: a module failed to load (see above).');
+  process.exit(1);
+}
 const only = opt('--only');
 
 if (only && !levels.some((l) => l.id === only)) fail(`--only ${only}: no such level (have ${levels.map((l) => l.id).join(', ')})`);
@@ -154,7 +162,8 @@ for (const [size, wh] of Object.entries(SIZES)) {
     if (name === 'notebook' && size === 'small' && !want0) console.log('flashcards: notebook empty, export not checked');
     if (name === 'notebook' && size === 'small' && want0) {
       // every notebook entry of a level that still exists (statements and experiments) is a card
-      const want = await page.evaluate(() => { const ids = new Set(FT.levelEntries()); return Object.keys(FT.state().save.notebook).filter((k) => ids.has(k)).length; });
+      // told statements stay out of the export by default
+      const want = await page.evaluate(() => { const ids = new Set(FT.levelEntries()), told = new Set(FT.toldEntries()); return Object.keys(FT.state().save.notebook).filter((k) => ids.has(k) && !told.has(k)).length; });
       const [dl] = await Promise.all([page.waitForEvent('download'), page.click('text=Export flashcards')]);
       const tsv = readFileSync(await dl.path(), 'utf8');
       const rows = tsv.split('\n').filter((l) => l && !l.startsWith('#'));

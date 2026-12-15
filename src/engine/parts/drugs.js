@@ -48,6 +48,14 @@ export default {
     sign: +1, transmitter: '5ht',
     params: { class: 'reuptake', targets: ['5ht'] },
   }),
+  ht1ablock: drug({
+    name: '5-HT1A antagonist',
+    blurb: 'blocks 5-HT1A receptors',
+    card: 'A 5-HT1A antagonist, for example pindolol (better known as a beta-blocker, and not selective). Given with an SSRI it takes the brake off the serotonin cells, which is why it was tried as a way of hurrying antidepressants along. It blocks the same receptor in the forebrain too, and the trials were mixed.',
+    where: 'every 5-HT1A receptor',
+    sign: +1, transmitter: '5ht',
+    params: { class: 'antagonist', targets: ['5ht1a'], potency: 4 },
+  }),
   maob: drug({
     name: 'MAO-B inhibitor',
     blurb: 'slows dopamine breakdown',

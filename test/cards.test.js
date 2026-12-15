@@ -46,3 +46,16 @@ test('an observed experiment becomes a card after the level\'s statements', () =
   // without its own card: the question and the right option
   assert.deepEqual(experimentCard({ question: 'Q?', options: ['a', 'b'], answer: 0 }), { q: 'Q?', a: 'a' });
 });
+
+test('a told statement is marked, and left out of the export unless asked for', () => {
+  const lv = { id: '6-1', notebook: [
+    { id: '6-1-a', text: 'Seen {0}.', blanks: [{ answer: 'x' }] },
+    { id: '6-1-b', text: 'Told {0}.', blanks: [{ answer: 'y' }], told: true },
+  ] };
+  const ch = [{ chapter: { n: 6 }, levels: [lv] }];
+  assert.deepEqual(entriesOf(lv).map((e) => e.told), [false, true]);
+  const nb = { '6-1-a': true, '6-1-b': true };
+  assert.deepEqual(makeCards(ch, nb).map((c) => c.id), ['6-1-a']);
+  assert.deepEqual(makeCards(ch, nb, { includeTold: true }).map((c) => c.id), ['6-1-a', '6-1-b']);
+  assert.deepEqual(makeCards(ch, nb, { includeTold: true, exclude: ['6-1-b'] }).map((c) => c.id), ['6-1-a']);
+});

@@ -115,6 +115,7 @@ window.FT = {
   show: (name) => app.show(name),
   level: () => state.level,
   levelEntries: () => [...knownEntries()],
+  toldEntries: () => state.src.levels.flatMap((l) => entriesOf(l).filter((e) => e.told).map((e) => e.id)),
   levels: () => state.src.levels.map((l) => ({ id: l.id, title: l.title, engine: l.engine || 'spiking', chapter: l.chapterN, view: l.view || null })),
 };
 

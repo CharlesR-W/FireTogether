@@ -55,7 +55,7 @@
 //          A sender with cell param ipscTau (som: 40) gets that decay on its GABA-A
 //          synapses instead (same peak), i.e. slow dendritic inhibition.
 //   gabab  rise 40 ms, decay 200 ms, E -90 (deep, slow). g = [0.015, 0.03, 0.06]
-//   nach   nicotinic ACh (motor -> muscle): tau 2 ms, E 0.  g = [0.06, 0.12, 0.4]
+//   nach   nicotinic ACh (motor -> muscle): tau 3 ms, E 0.  g = [0.06, 0.12, 0.4]
 //   gap    electrical coupling, symmetric, no delay.  g = [0.004, 0.008, 0.016]
 //   inject current electrode -> cell (strength ignored).
 //   Pools sum linearly per cell; ampa/gabaa/nach jump by g on each arrival.

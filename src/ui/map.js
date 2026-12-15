@@ -1,6 +1,6 @@
 // Title / map screen: premise, chapters as rows of level chips, house rules so far, notebook link.
 import { h, s, fill } from './dom.js';
-import { levelStatus, revealedChapters } from './progress.js';
+import { levelStatus, revealedChapters, ruleText } from './progress.js';
 import { openHelp } from './help.js';
 import { entriesOf } from '../game/cards.js';
 
@@ -72,6 +72,6 @@ export function mountMap(root, app) {
       h('div', { class: 'map-grid' },
         h('div', { class: 'chapters' }, ...rows),
         h('aside', { class: 'panel house' }, h('h3', null, 'House rules so far'),
-          rules.length ? h('ol', null, ...rules.map((c) => h('li', null, h('span', { class: 'mono dim' }, c.chapter.n), ' ', c.chapter.rule)))
+          rules.length ? h('ol', null, ...rules.map((c) => h('li', null, h('span', { class: 'mono dim' }, c.chapter.n), ' ', ruleText(c.chapter))))
             : h('p', { class: 'dim' }, 'You will meet them one chapter at a time.'))))));
 }

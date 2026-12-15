@@ -6,11 +6,13 @@
 // plotResult() draws one result into an <svg>; the debrief's experiment step
 // uses it too, so the two scopes there look like the one on the bench.
 import { h, s, fill, clear } from './dom.js';
-import { C, role, roleColour, shortName } from './theme.js';
+import { C, role, roleColour, shortName, abbrName } from './theme.js';
 
 const DAY = 86400e3;
 // one colour per learning synapse in the weights strip (not receptor colours:
 // several synapses usually share a receptor)
+/** At most nine characters (what fits the right margin), with an ellipsis if cut. */
+const clip9 = (x) => (x.length > 9 ? x.slice(0, 8) + '…' : x);
 const WCOL = ['#ffd23f', '#4cd07d', '#ff7ab6', '#5ee0e0', '#ff9a3c', '#c9a0ff', '#8fb8ff', '#e3e8ef'];
 
 /** Resolve test.scope.show entries (port, node id, or part type) to node ids. */
@@ -194,7 +196,7 @@ export function plotResult(o) {
       for (let j = ends.length - 2; j >= 0; j--) ends[j].y = Math.min(ends[j].y, ends[j + 1].y - 10);
     }
     const roomy = ends.length <= 4 && (!ends.length || ends[0].y >= y0 - 2);
-    if (roomy) for (const en of ends) svg.append(s('text', { x: W - Rm + 4, y: en.y + 3.5, class: 'scale', style: `fill:${en.col}` }, en.name.split(' → ')[0].slice(0, 8)));
+    if (roomy) for (const en of ends) svg.append(s('text', { x: W - Rm + 4, y: en.y + 3.5, class: 'scale', style: `fill:${en.col}` }, clip9(en.name.split(' → ')[0])));
     legend.add('weights');
   }
 
@@ -368,7 +370,13 @@ export function legendEls(p) {
   const LEG = { exc: ['exc', raster ? 'excitatory spikes' : 'excitatory'], inh: ['inh', raster ? 'inhibitory spikes' : 'inhibitory'], mod: ['mod', 'modulatory'], input: ['input', 'input'],
     poprate: ['exc', '— population rate of shown cells'], units: ['', 'stacked rows = the units of one population'], weights: ['', 'weights of learning synapses:'] };
   const out = [...p.legend].filter((k) => LEG[k] && k !== 'weights').map((k) => h('span', { class: LEG[k][0] }, LEG[k][1]));
-  if (p.wlegend.length) out.push(h('span', { class: 'plain' }, LEG.weights[1]), ...p.wlegend.map((w) => h('span', { class: 'wsyn', style: { color: w.col } }, w.name)));
+  if (p.wlegend.length) {
+    // all onto one cell: say so once ("weights onto lookout: far left, left, …")
+    const to = p.wlegend.map((w) => w.name.split(' → ')[1]);
+    const one = p.wlegend.length > 1 && to[0] && to.every((x) => x === to[0]);
+    out.push(h('span', { class: 'plain' }, one ? `weights of learning synapses onto ${to[0]}:` : LEG.weights[1]),
+      ...p.wlegend.map((w) => h('span', { class: 'wsyn', style: { color: w.col } }, one ? w.name.split(' → ')[0] : w.name)));
+  }
   return out;
 }
 
@@ -377,7 +385,8 @@ const MODE_NAME = { raster: 'spike raster', voltage: 'voltage', rate: 'rates' };
 function labelText(nd, P) {
   let t = nd.label || shortName(P[nd.type] || {}) || nd.id;
   if (t.length > 11) t = t.replace(/\s*\(.*\)\s*$/, '') || t;   // "GPi (output)" -> "GPi"
-  return t.length > 11 ? t.slice(0, 10) + '…' : t;
+  if (t.length > 13 && !nd.label) t = abbrName(P[nd.type]);      // "Inferior olive" -> "Inf. olive"
+  return t.length > 13 ? t.slice(0, 12) + '…' : t;
 }
 function label(x, y, nd, P, col) {
   return s('text', { x, y, 'text-anchor': 'end', style: `fill:${col}` }, labelText(nd, P));

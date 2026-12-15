@@ -2,7 +2,7 @@
 //
 //   localStorage['firetogether.v1'] = {
 //     version: 1,
-//     levels: { [id]: { solved, best: {cells, edges, energy} | null, build, attempts: [] } },
+//     levels: { [id]: { solved, best: {cells, edges, energy, channels?} | null, build, attempts: [] } },
 //     notebook: { [stmtId | experimentId]: true },
 //     settings: {}
 //   }
@@ -25,6 +25,7 @@ const num = (x) => (typeof x === 'number' && isFinite(x) ? x : null);
 function cleanScore(sc) {
   if (!isObj(sc)) return null;
   const out = { cells: num(sc.cells), edges: num(sc.edges), energy: num(sc.energy) };
+  if (num(sc.channels) != null) out.channels = num(sc.channels);   // only on levels that offer channels
   return out.cells == null && out.edges == null && out.energy == null ? null : out;
 }
 
@@ -107,7 +108,10 @@ export function bestOf(a, b) {
   if (!a) return b ? { ...b } : null;
   if (!b) return { ...a };
   const m = (x, y) => (x == null ? y : y == null ? x : Math.min(x, y));
-  return { cells: m(a.cells, b.cells), edges: m(a.edges, b.edges), energy: m(a.energy, b.energy) };
+  const out = { cells: m(a.cells, b.cells), edges: m(a.edges, b.edges), energy: m(a.energy, b.energy) };
+  const ch = m(a.channels, b.channels);
+  if (ch != null) out.channels = ch;
+  return out;
 }
 
 export function completeStatement(save, stmtId) { save.notebook[stmtId] = true; }

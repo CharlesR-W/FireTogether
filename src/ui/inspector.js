@@ -5,7 +5,12 @@ import { transmitterOf, tauText, shortName, receptorColour } from './theme.js';
 import { partCard } from './partcard.js';
 
 const TX_NAME = { glu: 'glutamate', gaba: 'GABA', ach: 'acetylcholine', da: 'dopamine', ne: 'noradrenaline', '5ht': 'serotonin', inject: 'current', current: 'current' };
-const STP = [['none', 'none'], ['dep', 'depress'], ['fac', 'facilitate']];
+// [value, chip label, -, what it does (tooltip, and the note under the row), short blurb (parts list)]
+export const STP = [
+  ['none', 'none', null, 'Every spike gives the same kick.'],
+  ['dep', 'depress', null, 'Depressing: the first spike of a burst hits hardest. The synapse runs short of transmitter and takes about half a second to recover, so it answers change more than steady firing.', 'first spike hits hardest; recovers in ~0.5 s'],
+  ['fac', 'facilitate', null, 'Facilitating: a lone spike barely registers, and each quick follow-up hits harder, for about half a second. It answers bursts, not single spikes.', 'each quick follow-up spike hits harder'],
+];
 
 /** Receptors this sender may use under Dale's principle, from the level's palette. */
 export function allowedReceptors(parts, level, sender) {
@@ -19,8 +24,8 @@ export function allowedReceptors(parts, level, sender) {
 }
 
 function chips(options, value, onPick, cls = () => '') {
-  return options.map(([v, label, extra]) => {
-    const b = h('button', { class: `chip ${cls(v)}${v === value ? ' on' : ''}`, type: 'button', 'data-v': String(v) }, label, extra ? h('span', { class: 'tau' }, extra) : null);
+  return options.map(([v, label, extra, title]) => {
+    const b = h('button', { class: `chip ${cls(v)}${v === value ? ' on' : ''}`, type: 'button', 'data-v': String(v), title: title || null }, label, extra ? h('span', { class: 'tau' }, extra) : null);
     b.addEventListener('click', (ev) => { ev.stopPropagation(); onPick(v); });
     return b;
   });
@@ -39,7 +44,10 @@ function edgeOptions(parts, level, spec, set, allowed, ends = {}) {
   if (fixedStrength(level) == null) rows.push(row('strength', ...chips([[1, '1'], [2, '2'], [3, '3']], spec.strength, (v) => set({ strength: v }))));
   else rows.push(row('strength', h('span', { class: 'fixednote' }, `${fixedStrength(level)}, the same for all. No one sets the weights here: learning does.`)));
   const stps = pal.stp === true ? STP : Array.isArray(pal.stp) && pal.stp.length ? STP.filter(([v]) => v === 'none' || pal.stp.includes(v)) : null;
-  if (stps) rows.push(row('short-term', ...chips(stps, spec.stp || 'none', (v) => set({ stp: v }))));
+  if (stps) {
+    rows.push(row('short-term', ...chips(stps, spec.stp || 'none', (v) => set({ stp: v }))));
+    rows.push(h('div', { class: 'note' }, STP.find(([v]) => v === (spec.stp || 'none'))?.[3] || ''));
+  }
   // learning rules that suit this receptor's sign (rule.params.on: 'exc' | 'inh' | 'any')
   const rules = (pal.rules || []).filter((id) => ruleFits(parts, id, spec.receptor));
   if (pal.rules?.length) rows.push(row('learning', ...chips([['none', 'none'], ...rules.map((id) => [id, shortName(parts[id])])], spec.rule || 'none', (v) => set({ rule: v }))));

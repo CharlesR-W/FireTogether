@@ -34,10 +34,13 @@ export function mountNotebook(root, app) {
   const { chapters, parts } = app.state.src;
   const nb = app.state.save.notebook;
   const excluded = new Set(app.state.save.settings.exportExclude || []);
+  // statements marked `told` (the reveal said so; the player did not see it) stay out of the export unless asked for
+  let withTold = !!app.state.save.settings.exportTold;
+  const toldBoxes = [];
   const status = levelStatus(chapters, app.state.save, app.state.unlockAll);
 
   const stmtCol = h('section', { class: 'panel nb-stmts scroll' }, h('h3', null, 'Statements'));
-  let any = false;
+  let any = false, anyTold = false;
   for (const c of chapters) {
     const done = (c.levels || []).flatMap((l) => entriesOf(l).filter((e) => nb[e.id]).map((e) => ({ e, l })));
     if (!done.length) continue;
@@ -45,12 +48,15 @@ export function mountNotebook(root, app) {
     stmtCol.append(h('div', { class: 'nb-ch' }, `Chapter ${c.chapter.n}${c.chapter.title ? ' · ' + c.chapter.title : ''}`));
     for (const { e, l } of done) {
       const box = h('input', { type: 'checkbox', checked: !excluded.has(e.id), title: 'Include in flashcard export' });
+      if (e.told) { anyTold = true; toldBoxes.push(box); }
       box.addEventListener('change', () => {
         box.checked ? excluded.delete(e.id) : excluded.add(e.id);
         app.state.save.settings.exportExclude = [...excluded]; app.persist(); count();
       });
       stmtCol.append(h('label', { class: `nb-st${e.kind === 'experiment' ? ' exp' : ''}` }, box,
-        h('span', null, e.kind === 'experiment' ? experimentEntry(e.exp, app.state.save.levels[l.id]?.experiment) : filledStatement(e.st), h('span', { class: 'from mono' }, ` ${l.id}`))));
+        h('span', null, e.kind === 'experiment' ? experimentEntry(e.exp, app.state.save.levels[l.id]?.experiment) : filledStatement(e.st),
+          e.told ? h('span', { class: 'told', title: 'The debrief told you this; you did not see it happen in your circuit.' }, ' told') : null,
+          h('span', { class: 'from mono' }, ` ${l.id}`))));
     }
   }
   if (!any) stmtCol.append(h('p', { class: 'dim' }, 'Nothing yet. Solve a level and complete its debrief; the statements and experiments land here.'));
@@ -66,8 +72,14 @@ export function mountNotebook(root, app) {
 
   const info = h('span', { class: 'dim' });
   const exp = h('button', { class: 'btn go', type: 'button' }, 'Export flashcards');
-  const cards = () => makeCards(chapters, nb, { exclude: [...excluded] });
-  const count = () => { const n = cards().length; info.textContent = `${n} card${n === 1 ? '' : 's'} · tab-separated, for Anki`; exp.disabled = !n; };
+  const cards = () => makeCards(chapters, nb, { exclude: [...excluded], includeTold: withTold });
+  const count = () => {
+    const n = cards().length; info.textContent = `${n} card${n === 1 ? '' : 's'} · tab-separated, for Anki`; exp.disabled = !n;
+    for (const b of toldBoxes) { b.disabled = !withTold; b.title = withTold ? 'Include in flashcard export' : 'Told facts are left out; tick “include told” to export them'; }
+  };
+  const toldBox = h('input', { type: 'checkbox', checked: withTold });
+  toldBox.addEventListener('change', () => { withTold = toldBox.checked; app.state.save.settings.exportTold = withTold; app.persist(); count(); });
+  const toldOpt = anyTold ? h('label', { class: 'nb-told dim', title: 'Facts the debrief told you, which you did not see happen. Left out of the cards unless ticked.' }, toldBox, ' include told') : null;
   exp.addEventListener('click', () => {
     const blob = new Blob([toTSV(cards())], { type: 'text/tab-separated-values' });
     const a = h('a', { href: URL.createObjectURL(blob), download: 'fire-together-cards.tsv' });
@@ -77,6 +89,6 @@ export function mountNotebook(root, app) {
   count();
 
   fill(root, h('main', { class: 'notebook' },
-    h('div', { class: 'nb-head' }, h('h2', null, 'Notebook'), info, exp),
+    h('div', { class: 'nb-head' }, h('h2', null, 'Notebook'), info, toldOpt, exp),
     h('div', { class: 'nb-grid' }, stmtCol, enc)));
 }
