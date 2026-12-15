@@ -79,7 +79,8 @@
 //     { kind: 'spikes', times: [...] }
 //     { kind: 'poisson', hz, start, end }        seeded; ONE train shared by all outgoing edges
 //     { kind: 'drive', hz, start, end }          an independent Poisson train for EACH outgoing
-//                                                edge of the input (background drive to many cells)
+//                                                edge of the input (background drive to many cells;
+//                                                seeded by destination, plus edge id for a 2nd edge to it)
 //     { kind: 'regular', hz, start, end, phase } evenly spaced, first at start + phase
 //     { kind: 'bursts', every, n = 3, hz = 200, start, end }  n spikes at hz, every `every` ms
 //     { kind: 'current', amp, start, end }       rheobase units (see above)
@@ -179,8 +180,10 @@ function spikeTimesOf(spec, key, seed, dur) {
     case 'regular': {
       const out = [];
       if (!(spec.hz > 0)) return out;
-      const isi = 1000 / spec.hz;
-      for (let t = s0 + (spec.phase ?? 0); t < s1; t += isi) out.push(t);
+      // times from an integer index (no accumulated rounding); a spike within 1e-6 ms
+      // of the exclusive end counts as on it, so it is dropped
+      const isi = 1000 / spec.hz, first = s0 + (spec.phase ?? 0);
+      for (let k = 0; ; k++) { const t = first + k * isi; if (t >= s1 - 1e-6) break; out.push(t); }
       return out;
     }
     case 'bursts': { // { every: ms, n: spikes, hz: within-burst rate, start, end }
@@ -306,6 +309,16 @@ export function simulateSpiking(build, stimulus = {}, opts = {}) {
   const outEdges = Array.from({ length: N }, () => []);
   const inEdges = Array.from({ length: N }, () => []);
   edges.forEach((e) => { outEdges[e.i].push(e); inEdges[e.j].push(e); });
+  // 'drive' trains are keyed by destination; a second or later edge from the same input
+  // to the same cell adds its own id, so parallel edges get independent trains
+  for (const list of outEdges) {
+    const seenTo = new Set();
+    for (const e of list) {
+      const to = nodes[e.j].id;
+      e.driveTag = ':' + to + (seenTo.has(to) ? ':' + e.id : '');
+      seenTo.add(to);
+    }
+  }
   for (let j = 0; j < N; j++) if (P[j].homeo) for (const e of inEdges[j]) if (!e.inh) e.plastic = true;
   const plasticEdges = edges.filter((e) => e.plastic);
   const gatedEdges = edges.filter((e) => e.rule === 'gated');
@@ -497,7 +510,7 @@ export function simulateSpiking(build, stimulus = {}, opts = {}) {
           const drv = sp.map((s, k) => [s, k]).filter(([s]) => s.kind === 'drive');
           if (drv.length) {
             times = shared.slice();
-            for (const [s, k] of drv) times.push(...spikeTimesOf(s, key(s, k, ':' + nodes[e.j].id), seed, dur));
+            for (const [s, k] of drv) times.push(...spikeTimesOf(s, key(s, k, e.driveTag), seed, dur));
             times.sort((a, b) => a - b);
           }
           for (const t of times) e.q.push(T0 + t + e.delay);
@@ -509,7 +522,7 @@ export function simulateSpiking(build, stimulus = {}, opts = {}) {
         if (ph.record) {
           const all = shared.slice();
           for (const [s, k] of sp.map((s, k) => [s, k]).filter(([s]) => s.kind === 'drive')) {
-            for (const e of outEdges[i]) all.push(...spikeTimesOf(s, key(s, k, ':' + nodes[e.j].id), seed, dur));
+            for (const e of outEdges[i]) all.push(...spikeTimesOf(s, key(s, k, e.driveTag), seed, dur));
             if (!outEdges[i].length) all.push(...spikeTimesOf(s, key(s, k), seed, dur));
           }
           all.sort((a, b) => a - b);

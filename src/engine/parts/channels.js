@@ -27,7 +27,7 @@ export default {
     kind: 'channel',
     name: 'T-type Ca channel',
     blurb: 'calcium, inactivated at rest',
-    card: 'A calcium channel that opens as the voltage rises past about −60 mV and lets in a strong inward current. Near rest it is mostly inactivated (blocked). It recovers only while the cell is held below about −75 mV, which takes about 100 ms; once it opens, it inactivates again within about 20 ms.',
+    card: 'A calcium channel that opens as the voltage rises past about −60 mV and lets in a strong inward current. Near rest it is mostly inactivated (blocked). It recovers gradually while the cell is held well below rest: about 100 ms near −75 mV readies enough channels for a burst; once it opens, it inactivates again within about 20 ms.',
     where: 'thalamus, inferior olive, dendrites of many cells',
     tau: 100, tauLabel: '20–100 ms',
     params: { g: 0.1, E: 120, mVhalf: -60, mk: 3, hVhalf: -75, hk: 3, tauDe: 100, tauIn: 20 },

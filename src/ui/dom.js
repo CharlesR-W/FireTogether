@@ -45,3 +45,19 @@ export function svgPoint(svg, ev) {
   p.x = ev.clientX; p.y = ev.clientY;
   return p.matrixTransform(svg.getScreenCTM().inverse());
 }
+
+/**
+ * While a dialog is open the page behind it is inert (no tabbing or clicks into
+ * the game). Returns release(), which lifts that once no other dialog is open
+ * and gives focus back to whatever had it before.
+ */
+export function holdFocus(back) {
+  const was = document.activeElement;
+  const app = document.getElementById('app');
+  if (app) app.inert = true;
+  return () => {
+    const others = [...document.querySelectorAll('.modal-back')].some((b) => b !== back && b.isConnected);
+    if (app && !others) app.inert = false;
+    if (was?.isConnected && was !== document.body && typeof was.focus === 'function') was.focus();
+  };
+}

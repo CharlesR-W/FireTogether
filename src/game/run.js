@@ -16,7 +16,7 @@
 import { simulate } from '../engine/index.js';
 import * as measure from '../engine/measure.js';
 import * as measureRate from '../engine/measure-rate.js';
-import { validate } from './validate.js';
+import { validate, chargeable } from './validate.js';
 
 export const m = { ...measure, ...measureRate };
 
@@ -32,7 +32,11 @@ function playerEnergy(result, ids) {
     const n = result.nodes?.[id];
     if (!n) continue;
     if (result.engine !== 'rate' && n.spikes) e += n.spikes.length;
-    else if (n.rate && result.t) {
+    else if (n.rate && result.tDays) {
+      // slow clock: a run covers days, so count mean rate x days rather than every spike
+      const t = result.tDays;
+      for (let k = 1; k < n.rate.length; k++) e += n.rate[k] * (t[k] - t[k - 1]);
+    } else if (n.rate && result.t) {
       const t = result.t;
       for (let k = 1; k < n.rate.length; k++) e += n.rate[k] * (t[k] - t[k - 1]) / 1000;
     }
@@ -65,9 +69,9 @@ export function runTest(level, test, build) {
 
 export function runLevel(level, build) {
   const errors = validate(level, build);
-  // Scored parts: everything the player could have left out, i.e. every part not marked fixed.
-  // (Editable parts the level pre-placed count too, so swapping one costs what building it would.)
-  const pNodes = (build.nodes || []).filter((n) => !n.fixed), pEdges = (build.edges || []).filter((e) => !e.fixed);
+  // Scored parts: the chargeable ones, as the limits count them (validate.js chargeable()):
+  // every part except the level's own fixed parts, so editable pre-placed parts count too.
+  const { nodes: pNodes, edges: pEdges } = chargeable(level, build);
   const score = { cells: pNodes.length, edges: pEdges.length, energy: 0 };
   // On levels that offer channels, every channel fitted to any cell counts (fewer is better).
   if (level.palette?.channels?.length) score.channels = (build.nodes || []).reduce((k, n) => k + (n.channels?.length || 0), 0);

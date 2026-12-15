@@ -15,14 +15,17 @@
 //            change (tolerance; rebound when it ends)
 //   adaptAuto  the same when the receptor is an autoreceptor (on cells that
 //            release its transmitter); default adapt
-//   tauSlow  days, time constant of that adaptation
+//   tauSlow  days, time constant of that adaptation. The adaptation times in
+//            this file are game values, chosen so that a run of days shows the
+//            effect; real receptors desensitise within minutes, and longer
+//            changes build and recover at their own different rates.
 //   tone     endogenous stimulation where the receptor is expressed with no
 //            projection (params.express on a population)
 
 // The slow tick on the timescale ruler: params.tauSlow is in days, the
 // top-level tauSlow the interface reads is in ms.
 const DAY = 86400e3;
-const slowLabel = (d) => (d >= 7 ? `~${Math.round(d / 7)} week${d >= 14 ? 's' : ''}` : `~${d} days`);
+const slowLabel = (d) => (d >= 7 ? `~${Math.round(d / 7)} week${d >= 14 ? 's' : ''} here` : `~${d} days here`);
 const slowFields = (o) => {
   const d = o.params?.tauSlow, adapts = (o.params?.adapt || o.params?.adaptAuto || 0) > 0;
   return d > 0 && adapts ? { tauSlow: d * DAY, tauSlowLabel: slowLabel(d) } : {};
@@ -33,7 +36,7 @@ export default {
   d1: rec({
     name: 'D1 (dopamine)',
     blurb: 'dopamine raises excitability',
-    card: 'A dopamine receptor coupled to Gs: it raises cAMP and makes the cell respond more strongly to its excitatory input. Direct-pathway striatal cells carry it.',
+    card: 'A dopamine receptor coupled to the Gs family of G proteins, chiefly Golf in striatal projection cells: it raises cAMP and makes the cell respond more strongly to its excitatory input. Direct-pathway striatal cells carry it.',
     where: 'striatum (direct pathway), prefrontal cortex',
     tau: 500, sign: +1, transmitter: 'da',
     params: { shift: 0.15, gain: 0.8, adapt: 0.4, tauSlow: 3 },
@@ -41,7 +44,7 @@ export default {
   d2: rec({
     name: 'D2 (dopamine)',
     blurb: 'dopamine lowers excitability',
-    card: 'A dopamine receptor coupled to Gi: it lowers cAMP and damps the cell\'s response. Indirect-pathway striatal cells carry it, and so do dopamine cells themselves, as an autoreceptor. Antipsychotics block it.',
+    card: 'A dopamine receptor coupled to Gi: it lowers cAMP and damps the cell\'s response. Indirect-pathway striatal cells carry it, and so do dopamine cells themselves, as an autoreceptor. Most antipsychotics block it, or partially activate it.',
     where: 'striatum (indirect pathway), dopamine cells, pituitary',
     tau: 500, sign: -1, transmitter: 'da',
     params: { shift: -0.15, gain: -0.6, adapt: 0.5, adaptAuto: 0.5, tauSlow: 3 },
@@ -49,15 +52,15 @@ export default {
   a1: rec({
     name: 'A1 (adenosine)',
     blurb: 'adenosine slows the cell',
-    card: 'An inhibitory adenosine receptor (Gi). As adenosine accumulates during waking it quietens arousal-promoting cells, building sleep pressure. Caffeine blocks it.',
+    card: 'An inhibitory adenosine receptor (Gi). As adenosine accumulates during waking it can slow arousal-promoting cells, building sleep pressure, and that is the route this game models. Adenosine also promotes sleep through A2A receptors, which matter at least as much for caffeine\'s waking effect in mice. Caffeine blocks both.',
     where: 'cortex, basal forebrain, hippocampus',
     tau: 1000, sign: -1, transmitter: 'ado',
-    params: { shift: -0.4, gain: 0, adapt: 0.3, tauSlow: 5 },
+    params: { shift: -0.4, gain: 0, adapt: 0.9, tauSlow: 5 },
   }),
   a2a: rec({
     name: 'A2A (adenosine)',
     blurb: 'adenosine excites; opposes D2',
-    card: 'An excitatory adenosine receptor (Gs) that sits beside D2 receptors on indirect-pathway striatal cells and works against them. Blocking it (caffeine) lets dopamine act a little more strongly.',
+    card: 'An excitatory adenosine receptor (Gs family, Golf in striatal cells) that sits beside D2 receptors on indirect-pathway striatal cells and works against them. Blocking it (caffeine, or istradefylline in Parkinson\'s disease) lets dopamine act a little more strongly.',
     where: 'striatum (indirect pathway)',
     tau: 1000, sign: +1, transmitter: 'ado',
     params: { shift: 0.15, gain: 0.3, adapt: 0.3, tauSlow: 5 },
@@ -105,7 +108,7 @@ export default {
   '5ht1a': rec({
     name: '5-HT1A (serotonin)',
     blurb: 'serotonin inhibits; autoreceptor',
-    card: 'An inhibitory serotonin receptor (Gi). On raphe cells it is the autoreceptor: serotonin slows its own release, and this receptor desensitises over a couple of weeks of high serotonin. On hippocampal and cortical cells it does not.',
+    card: 'An inhibitory serotonin receptor (Gi). On raphe cells it is the autoreceptor: serotonin around their own cell bodies and dendrites slows their firing, and this receptor becomes less sensitive over a couple of weeks of high serotonin. On hippocampal and cortical cells it does not. (Not every autoreceptor inhibits: some make release easier.)',
     where: 'raphe nuclei, hippocampus, cortex',
     tau: 500, sign: -1, transmitter: '5ht',
     params: { shift: -0.5, gain: 0, adapt: 0.1, adaptAuto: 0.9, tauSlow: 7 },
@@ -121,7 +124,7 @@ export default {
   mu: rec({
     name: 'μ-opioid receptor',
     blurb: 'opioids inhibit the cell',
-    card: 'The receptor for endorphins and enkephalins, and for morphine and heroin. It is inhibitory (Gi): it opens potassium channels and reduces transmitter release. With sustained use the cell adapts (tolerance), and the adaptation shows as withdrawal when the drug stops.',
+    card: 'The receptor for the body\'s own endorphins and enkephalins, and for the opioid analgesics. It is inhibitory (Gi): it opens potassium channels and reduces transmitter release. Kept occupied for days, the receptor responds less and the cell builds up an opposing drive of its own; both blunt the drug (tolerance), and the opposing drive is what shows when the drug stops (withdrawal).',
     where: 'VTA GABA cells, brainstem, spinal cord, gut',
     tau: 500, sign: -1, transmitter: 'opi',
     params: { shift: -0.6, gain: 0, adapt: 0.85, tauSlow: 2, tone: 0 },

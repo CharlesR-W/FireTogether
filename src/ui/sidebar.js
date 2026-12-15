@@ -30,7 +30,9 @@ export function createSidebar(col, ctx) {
         line('cells', 'cells'), line('synapses', 'edges'),
         [now, best, ref].some((x) => x?.channels != null) ? line('channels', 'channels') : null, line('energy', 'energy')),
       passed ? null : h('div', { class: 'note' }, 'Pass the level to compare with the brain’s own circuit.'),
-      h('div', { class: 'note' }, ctx.level?.engine === 'rate' ? 'Energy is the activity of your parts over all tests.' : 'Energy is the spikes your cells fired over all tests.'));
+      h('div', { class: 'note' }, ctx.level?.engine !== 'rate' ? 'Energy is the spikes your cells fired over all tests.'
+        : (ctx.level.tests || []).some((t) => t.stimulus?.days != null) ? 'Energy is the activity of your parts over all tests: their firing rate (Hz) times the days it lasts.'
+          : 'Energy is the activity of your parts over all tests.'));
 
     const hs = ctx.level.hints || [];
     const shown = ctx.hints();

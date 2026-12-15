@@ -627,7 +627,7 @@ const keepTime = {
   ],
   reveal: {
     title: 'How cortex does it: PING',
-    text: 'This is the pyramidal-interneuron gamma loop (PING). Pyramidal cells fire, PV basket cells answer within a millisecond or two, and fast GABA-A inhibition silences everyone. As it wears off, the best-driven cells fire first and the cycle repeats, 30 to 80 times a second. How long the inhibition lasts sets the pace, which is why a loop through a SOM cell, with inhibition lasting about 40 ms, beats too slowly. Stronger drive quickens either loop: here the basket-cell loop went from about 35 to about 55 volleys a second as the drive tripled. In mouse visual cortex, slower rhythms of about 15-30 Hz depend on SOM cells and faster gamma on PV cells (Chen and colleagues, 2017). Fast rhythms like this have been seen in the EEG since the 1930s; the loop behind them was worked out in the 1990s and 2000s, and PV cells were shown to pace gamma by switching them on and off with light in 2009.',
+    text: 'This is the pyramidal-interneuron gamma loop (PING). Pyramidal cells fire, PV basket cells answer within a millisecond or two, and fast GABA-A inhibition silences everyone. As it wears off, the best-driven cells fire first and the cycle repeats, 30 to 80 times a second. How long the inhibition lasts sets the pace, which is why a loop through a SOM cell, with inhibition lasting about 40 ms, beats too slowly. Stronger drive quickens either loop: here the basket-cell loop went from about 35 to about 55 volleys a second as the drive tripled. In mouse visual cortex, Chen and colleagues (2017) tied SOM cells mostly to slower rhythms of about 15-30 Hz and PV cells to faster gamma, though the two ranges overlap. Fast rhythms like this have been seen in the EEG since the 1930s; the loop behind them was worked out in the 1990s and 2000s, and PV cells were shown to pace gamma by switching them on and off with light in 2009.',
   },
   unlocks: [],
   notebook: [
@@ -646,7 +646,7 @@ const keepTime = {
     { id: '3-4-d',
       text: 'Stronger drive makes the gamma rhythm {0}.',
       blanks: [{ answer: 'faster', options: ['faster', 'slower', 'stop'] }],
-      card: { q: 'What does stronger drive do to PING gamma frequency?', a: 'Raises it: the cells overcome the inhibition sooner after each volley' } },
+      card: { q: 'What does stronger drive do to PING gamma frequency?', a: 'Here it raises it: the cells overcome the inhibition sooner after each volley' } },
   ],
   experiment: {
     id: '3-4-x',

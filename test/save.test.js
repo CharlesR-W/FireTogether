@@ -68,3 +68,51 @@ test('channels count in the score when a level offers them', () => {
   assert.equal(levelRec(s, '1-4').best.channels, 1);
   assert.equal(normalise(JSON.parse(JSON.stringify(s))).levels['1-4'].best.channels, 1);
 });
+
+test('storage that throws on access or on write: load gives an empty save, write says false', async () => {
+  const { storageWorks, wipeSave } = await import('../src/game/save.js');
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError'); } });
+  try {
+    assert.deepEqual(loadSave(), emptySave());
+    assert.equal(writeSave(emptySave()), false);
+    assert.equal(storageWorks(), false);
+    assert.doesNotThrow(() => wipeSave());
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage;
+  }
+  const full = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); }, removeItem: () => {} };
+  assert.equal(writeSave(emptySave(), full), false);
+  assert.equal(storageWorks(full), false);
+  assert.equal(storageWorks(memStore()), true);
+});
+
+test('writeSave never writes a missing save over a real one', () => {
+  const st = memStore({ [KEY]: JSON.stringify({ levels: { '1-1': { solved: true } } }) });
+  assert.equal(writeSave(null, st), false);
+  assert.equal(loadSave(st).levels['1-1'].solved, true);
+});
+
+test('normalise: export settings become a list of ids and a strict boolean', () => {
+  const s = normalise({ settings: { exportExclude: { a: 1 }, exportTold: 'false', tourDone: true } });
+  assert.deepEqual(s.settings.exportExclude, []);
+  assert.equal(s.settings.exportTold, false);
+  assert.equal(s.settings.tourDone, true);
+  const t = normalise({ settings: { exportExclude: ['x', 3, null], exportTold: true } });
+  assert.deepEqual(t.settings.exportExclude, ['x']);
+  assert.equal(t.settings.exportTold, true);
+});
+
+test('mergeSaves keeps the union of solved levels, best scores and notebook entries', async () => {
+  const { mergeSaves } = await import('../src/game/save.js');
+  const older = normalise({ levels: { '1-1': { solved: true, best: { cells: 1, edges: 2, energy: 5 } }, '1-2': { solved: true } }, notebook: { a: true }, settings: { tourDone: true } });
+  const newer = normalise({ levels: { '1-1': { solved: false, best: { cells: 3, edges: 1, energy: 9 }, build: { nodes: [], edges: [] } }, '2-1': { solved: true } }, notebook: { b: true } });
+  const m = mergeSaves(newer, older);
+  assert.equal(m.levels['1-1'].solved, true);
+  assert.deepEqual(m.levels['1-1'].best, { cells: 1, edges: 1, energy: 5 });
+  assert.deepEqual(m.levels['1-1'].build, { nodes: [], edges: [] });
+  assert.equal(m.levels['1-2'].solved, true);
+  assert.equal(m.levels['2-1'].solved, true);
+  assert.deepEqual(Object.keys(m.notebook).sort(), ['a', 'b']);
+  assert.equal(m.settings.tourDone, true);
+});

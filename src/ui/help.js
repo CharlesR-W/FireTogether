@@ -1,10 +1,12 @@
 // The "?" help card (one screen: building, the scope, the ruler) and the
 // three-step pointer shown the first time a level opens.
-import { h, fill } from './dom.js';
+import { h, fill, holdFocus } from './dom.js';
 
+let shutOpen = null;
 export function openHelp() {
-  document.querySelector('.modal-back.help')?.remove();
-  const close = () => { document.removeEventListener('keydown', onKey); back.remove(); };
+  shutOpen?.();
+  let release = () => {};
+  const close = () => { document.removeEventListener('keydown', onKey); back.remove(); shutOpen = null; release(); };
   const onKey = (e) => { if (e.key === 'Escape' || e.key === '?') { e.preventDefault(); close(); } };
   const shut = h('button', { class: 'btn', type: 'button' }, 'Close');
   shut.addEventListener('click', close);
@@ -38,7 +40,9 @@ export function openHelp() {
   const back = h('div', { class: 'modal-back help' }, box);
   back.addEventListener('pointerdown', (e) => { if (e.target === back) close(); });
   document.addEventListener('keydown', onKey);
+  release = holdFocus(back);
   document.body.append(back);
+  shutOpen = close;
   shut.focus();
   return { close };
 }

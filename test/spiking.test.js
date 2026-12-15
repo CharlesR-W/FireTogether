@@ -291,3 +291,23 @@ test('SOM inhibition (ipscTau 40) lasts longer than PV inhibition', () => {
   ok(pv.early > 1 && som.early > 1, 'both inhibit', { pv, som });
   ok(som.late > 2 * pv.late + 0.5, 'SOM still inhibits 40 ms later', { pv, som });
 });
+
+test('regular trains: times from an integer index, the end is exclusive (300 Hz over 100 ms = 30)', () => {
+  // (repeated addition of 10/3 ms used to land a 31st spike on the excluded end)
+  const r = run([node('in', 'input')], [], { duration: 400, inputs: { in: { kind: 'regular', hz: 300, start: 200, end: 300 } } });
+  const s = r.nodes.in.spikes;
+  assert.equal(s.length, 30);
+  ok(s.at(-1) < 300 - 1e-3, 'last spike before the end', { last: s.at(-1) });
+  assert.equal(run([node('in', 'input')], [], { duration: 100, inputs: { in: { kind: 'regular', hz: 50, start: 0, end: 100 } } }).nodes.in.spikes.length, 5);
+});
+
+test('drive: parallel edges to one cell get independent trains; the first keeps its seed', () => {
+  const nodes = [node('in', 'input'), node('c', 'pyr')];
+  const stim = { duration: 500, inputs: { in: { kind: 'drive', hz: 200 } } };
+  const one = run(nodes, [edge('in', 'c', 'ampa')], stim).nodes.in.spikes;
+  const two = run(nodes, [edge('in', 'c', 'ampa'), edge('in', 'c', 'nmda')], stim).nodes.in.spikes;
+  ok(one.length > 50, 'drive produced spikes', { n: one.length });
+  const set2 = new Set(two);
+  ok(one.every((t) => set2.has(t)), 'first edge keeps its train', {});
+  ok(new Set(two).size > one.length * 1.8, 'second train is not a copy of the first', { one: one.length, uniq: new Set(two).size });
+});

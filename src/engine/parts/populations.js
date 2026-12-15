@@ -190,7 +190,7 @@ export default {
   snc: pop({
     name: 'Substantia nigra compacta',
     blurb: 'dopamine to the striatum; ~5 Hz',
-    card: 'Dopamine cells that supply the dorsal striatum. They fire steadily at about 5 Hz. In Parkinson\'s disease these cells die; symptoms appear once roughly half the cells and most of the striatal dopamine are gone.',
+    card: 'Dopamine cells that supply the dorsal striatum. They fire steadily at about 5 Hz. In Parkinson\'s disease these cells die, and movement becomes slow and hard to start once a large part of them and of their striatal endings are gone.',
     where: 'midbrain',
     sign: 0, transmitter: 'da',
     params: { base: 5, ref: 20, max: 60, tau: 30 },
@@ -238,7 +238,7 @@ export default {
   orexin: pop({
     name: 'Orexin cells',
     blurb: 'excite arousal nuclei; wake',
-    card: 'A few thousand cells in the lateral hypothalamus that release orexin (hypocretin) onto the arousal nuclei. They keep wakefulness stable. Their loss causes narcolepsy: abrupt, unwanted switches between waking and sleep.',
+    card: 'Some tens of thousands of cells in the lateral hypothalamus (a few thousand in a rat) that release orexin (hypocretin) onto the arousal nuclei. They fire most during active waking and keep the sleep/wake switch stable. Their loss in type 1 narcolepsy leaves waking and sleep both unstable: abrupt, unwanted switches either way.',
     where: 'lateral hypothalamus',
     sign: 0, transmitter: 'orx',
     params: { base: 3, ref: 20, max: 60, tau: 30 },
@@ -254,7 +254,7 @@ export default {
   tida: pop({
     name: 'Arcuate dopamine cells',
     blurb: 'dopamine to the pituitary; steady',
-    card: 'Dopamine cells of the arcuate nucleus of the hypothalamus. They release dopamine into the blood vessels that run down to the pituitary, where it acts as a hormone brake rather than a synaptic signal. They fire steadily and are not part of any brain circuit for behaviour.',
+    card: 'Dopamine cells of the arcuate nucleus of the hypothalamus. They release dopamine into the blood vessels that run down to the pituitary, where it acts as a hormone brake rather than a synaptic signal. They fire steadily or in slow rhythmic bursts, and some of them also signal within the hypothalamus itself.',
     where: 'hypothalamus (arcuate nucleus)',
     sign: 0, transmitter: 'da',
     params: { base: 5, ref: 20, max: 60, tau: 30 },
@@ -264,7 +264,7 @@ export default {
     blurb: 'release prolactin unless held down',
     card: 'The prolactin-releasing cells of the anterior pituitary. They are not neurons and they release steadily on their own; dopamine arriving from the hypothalamus holds them down through D2 receptors. Their "rate" here is how much prolactin they release.',
     where: 'anterior pituitary',
-    tauLabel: '1 s here; hours in the body',
+    tauLabel: '1 s here; minutes in the body',
     sign: 0, transmitter: 'pr',
     params: { base: 10, ref: 20, max: 40, tau: 1000 },
   }),

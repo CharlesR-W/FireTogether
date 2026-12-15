@@ -473,7 +473,10 @@ function makeSim(build, stimulus, opts) {
   const pops = nodes.filter((N) => !N.src);
   const releasers = nodes.filter((N) => N.releases);
   const gluPops = pops.filter((N) => N.tx === 'glu' && !N.metabolic);
-  const rng = rngFor(seed, 'rate-noise');
+  // One noise stream per population, keyed by its own id, so that the order in
+  // which the player placed cells cannot change anybody's noise.
+  const noiseRng = new Map();
+  for (const N of pops) noiseRng.set(N, rngFor(seed, 'rate-noise:' + N.id));
   const noise = stimulus.noise ?? 0;
   const nA = Math.exp(-dt / NOISE_TAU), nB = NOISE_SD * noise * Math.sqrt(1 - nA * nA);
   let step = 0;
@@ -554,6 +557,7 @@ function makeSim(build, stimulus, opts) {
         const g = Math.max(0.05, 1 + N.gainAdd);
         const a = 1 - Math.exp(-dt / N.tau);
         const cut = N.sparse ? sparseCut(N.drive, N.sparse) : 0;
+        const rng = nB ? noiseRng.get(N) : null;
         for (let i = 0; i < N.n; i++) {
           if (nB) N.z[i] = N.z[i] * nA + nB * rng.normal();
           const I = N.metabolic ? gluMean : N.drive[i] - cut;

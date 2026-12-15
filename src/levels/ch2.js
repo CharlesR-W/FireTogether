@@ -74,7 +74,7 @@ function checkReaders(groups) {
     else if (answered < pairs.length) {
       const gap = pairs[0][1] - pairs[0][0];
       const what = np ? `answers only ${answered} of ${pairs.length} pairs` : 'never fires, even to two spikes';
-      if (pn && pa < 2) fail = { id: 'silent', text: `The pair reader ${what} ${gap} ms apart. ${pa ? 'Each spike barely lifts it' : 'Nothing lifts it'}, so its NMDA receptors stay blocked by magnesium.` };
+      if (pn && pa < 2) fail = { id: 'silent', text: `The pair reader ${what} ${gap} ms apart. ${pa ? 'Each spike barely lifts it' : 'Nothing lifts it'}, so magnesium blocks most of its NMDA current.` };
       else if (!pn && !np && gap <= 10) fail = { id: 'silent', text: 'The pair reader never fires, even to two spikes close together. Whatever reaches it barely moves it.' };
       else if (!pn) fail = { id: 'forgets', text: `The pair reader has forgotten the first spike by the time the second arrives ${gap} ms later. It needs something that lasts longer.` };
       else fail = { id: 'forgets', text: `The pair reader answers ${answered} of ${pairs.length} pairs ${gap} ms apart.${pn < 3 ? ' Right idea, too weak.' : ''}` };
@@ -115,11 +115,11 @@ const twoReaders = {
   view: null,
   hints: [
     'The pair reader has to remember the first spike for 40 ms, but one spike alone must not be enough. Look at how long each receptor\'s current lasts.',
-    'AMPA is fast and gone in a few milliseconds; NMDA lasts about 100 ms but barely opens while the cell is near rest (magnesium blocks it). Give the pair reader a modest AMPA synapse to lift it, and a strong NMDA synapse to carry it to the second spike.',
+    'AMPA is fast and gone in a few milliseconds; NMDA lasts about 100 ms, but near rest magnesium blocks most of its current. Give the pair reader a modest AMPA synapse to lift it, and a strong NMDA synapse to carry it to the second spike.',
   ],
   reveal: {
     title: 'How it works: AMPA and NMDA',
-    text: 'Most excitatory synapses in the brain carry both receptors for glutamate. AMPA opens and closes within a few milliseconds and carries the message; NMDA stays open for about 100 ms, but at rest a magnesium ion plugs its pore, so it passes current only when the cell is already depolarised. Mayer, Westbrook and Guthrie, and Nowak and colleagues, found the magnesium block in 1984; it makes NMDA a detector of "input arrived while this cell was already busy", the trigger for long-term potentiation in CA1. Real cells read pairs with dendrites and calcium as well; here one point-sized cell does it all.',
+    text: 'Most excitatory synapses in the brain carry both receptors for glutamate. AMPA opens and closes within a few milliseconds and carries the message; NMDA stays open for about 100 ms, but at rest magnesium ions block most of its current, so it passes much only when the cell is already depolarised. Mayer, Westbrook and Guthrie, and Nowak and colleagues, found the magnesium block in 1984; it makes NMDA a detector of "input arrived while this cell was already busy", the trigger for long-term potentiation in CA1. Real cells read pairs with dendrites and calcium as well; here one point-sized cell does it all.',
   },
   unlocks: ['nmda'],
   notebook: [
@@ -136,7 +136,7 @@ const twoReaders = {
         { answer: 'magnesium', options: ['magnesium', 'sodium', 'calcium', 'chloride'] },
         { answer: 'depolarised', options: ['depolarised', 'hyperpolarised', 'at rest'] },
       ],
-      card: { q: 'What is the magnesium block of NMDA receptors for?', a: 'It makes NMDA pass current only when the cell is already depolarised: a coincidence detector' } },
+      card: { q: 'What does the magnesium block of NMDA receptors do?', a: 'At rest it blocks most of their current; depolarisation relieves it, so NMDA detects input that arrives while the cell is already busy' } },
     { id: '2-1-c', told: true,
       text: 'Unlike most AMPA receptors, NMDA receptors let in {0}, the signal that starts long-term potentiation.',
       blanks: [{ answer: 'calcium', options: ['calcium', 'chloride', 'magnesium'] }],
@@ -152,7 +152,7 @@ const twoReaders = {
       const n = m.count(r, ports.pairs);
       return [{ label: 'pair reader', value: n ? `${n} spikes` : `peaks at ${Math.round(m.peakV(r, ports.pairs))} mV` }];
     },
-    after: 'With nothing to lift it, the cell stays near rest, magnesium stays in the pore and the NMDA receptors pass almost nothing. Such "silent synapses" are common in young brains; they are switched on by adding AMPA receptors.',
+    after: 'With nothing to lift it, the cell stays near rest, magnesium blocks most of the NMDA current and the synapse passes very little. Such "silent synapses" are common in young brains; they are switched on by adding AMPA receptors.',
     card: { q: 'What is a silent synapse?', a: 'One with NMDA but no AMPA receptors: it passes almost no current at rest' },
   },
   reference: readersBuild({ ampa: 2, nmda: 3 }),
@@ -468,7 +468,7 @@ const warmingUp = {
   ],
   reveal: {
     title: 'How it works: synapses that change from spike to spike',
-    text: 'A synapse\'s strength changes from spike to spike. At a facilitating synapse release starts unlikely and calcium left over from each spike makes the next more likely; at a depressing one each spike uses up some of the vesicles ready for release. In 1998 Markram, Wang and Tsodyks, and Reyes and colleagues, found that one pyramidal axon can depress onto one cell and facilitate onto another: the target decides. In layer 5, Silberberg and Markram (2007) and Kapfer and colleagues (2007) showed that a fast train from one pyramidal cell recruits SOM (Martinotti) cells through facilitating synapses, which then inhibit its neighbours: inhibition that grows with the rate. Real synapses mix depression and facilitation; here each is purely one or the other.',
+    text: 'A synapse\'s strength changes from spike to spike. At a facilitating synapse release starts unlikely and calcium left over from each spike makes the next more likely; at a depressing one each spike uses up some of the vesicles ready for release. In 1998 Markram, Wang and Tsodyks, and Reyes and colleagues, found that one pyramidal axon can depress onto one cell and facilitate onto another: the target decides. In 2007 Silberberg and Markram, in layer 5, and Kapfer and colleagues, in layer 2/3, showed that a fast train from even one pyramidal cell can recruit SOM (Martinotti) cells through facilitating synapses, which then inhibit its neighbours: inhibition that grows with the rate. Real synapses mix depression and facilitation; here each is purely one or the other.',
   },
   unlocks: [],
   notebook: [
@@ -518,13 +518,17 @@ const warmingUp = {
 // 2-4 Fast, then slow (GABA-A against GABA-B, and both on one synapse)
 //
 // A fixed bare cell with a constant bias of 4 fires about every 11 ms. Lines S and L each
-// deliver one 3-spike burst (5 ms apart) at 306 ms. S must give a pause of 40 to 110 ms.
-// L must silence the cell from 5 ms after the burst starts, for at least 200 ms. GABA-B
-// takes about 10 ms to grow strong enough to stop the cell; the burst lands 8 ms before the
-// cell's next spike, so GABA-B alone lets that spike through (true for bursts at 304-308 ms;
-// at 300-303 or 309-311 GABA-B 3 alone would pass). L needs GABA-A and GABA-B together, the
-// fast-then-slow IPSP. Tuned numbers (seed 1; the line drives a PV cell with AMPA 3, which
-// fires 4 spikes; at AMPA 2 it fires once, late in the burst):
+// deliver a 3-spike burst (5 ms apart). S must give a pause of 40 to 110 ms. L must silence
+// the cell from 4 ms after the burst starts, for at least 200 ms. GABA-B takes about 10.5 ms
+// to grow strong enough to stop the cell, so GABA-B 3 alone passes only if the cell's next
+// spike is due more than ~10.5 ms after the burst (or before 4 ms). Phase sweep (cell spikes
+// at 303.1, 313.9, ...; period 10.75 ms): GABA-B 3 alone fails for bursts at 303.5-309.5 ms,
+// a 6.5 ms window, and every GABA-A + GABA-B pair passes at every phase (GABA-A stops any
+// spike due 3 ms or more after the burst). So line L is tested twice, at 306 and 311.5 ms,
+// half a cycle apart: whatever the cell's phase, one of them catches GABA-B alone (at the
+// current phase, 306 does, 2.5-3.5 ms from either edge). GABA-B 1 and 2 alone fail at every
+// phase. Tuned numbers (seed 1; the line drives a PV cell with AMPA 3, which fires 4 spikes;
+// at AMPA 2 it fires once, late in the burst):
 //   PV 3 -> GABA-A 2 / 3                       pause 48 / 49 ms                  S pass, L 'too-short'
 //   PV 3 -> GABA-B 2 / 3                       one more spike, then 285 / 424    'late-start'
 //   PV 3 -> GABA-A + GABA-B 2 / 3 (reference)  silent 293 / 433 ms               L pass
@@ -533,8 +537,10 @@ const warmingUp = {
 //   one PV with both receptors, fed by both lines: S pause too long             'too-long'
 
 const PAUSE_AT = 306;
-const BURST = [PAUSE_AT, PAUSE_AT + 5, PAUSE_AT + 10];
-const FROM = PAUSE_AT + 5; // the cell should be silent from here (L)
+const LATER = PAUSE_AT + 5.5; // second L burst, half the cell's cycle later
+const burst = (at) => [at, at + 5, at + 10];
+const QUIET = 4; // L: the cell should be silent from this many ms after the burst starts
+const FROM = PAUSE_AT + QUIET;
 const LONG = 200;
 const pauseStart = {
   nodes: [
@@ -562,7 +568,8 @@ function tooShortWhy(onto, weak, extra, helperSpikes) {
   return '';
 }
 
-function checkPause(kind) {
+function checkPause(kind, PAUSE_AT) {
+  const FROM = PAUSE_AT + QUIET, BURST = burst(PAUSE_AT);
   return (r, { m, ports, build }) => {
     const c = ports.cell;
     const steady = m.count(r, c, 100, PAUSE_AT) >= 10;
@@ -603,10 +610,10 @@ function checkPause(kind) {
   };
 }
 
-const pauseTest = (kind) => ({
-  name: `burst on line ${kind}`,
-  stimulus: { duration: 1100, inputs: { [kind]: { kind: 'spikes', times: BURST } } },
-  check: checkPause(kind),
+const pauseTest = (kind, at = PAUSE_AT, name = `burst on line ${kind}`) => ({
+  name,
+  stimulus: { duration: 1100, inputs: { [kind]: { kind: 'spikes', times: burst(at) } } },
+  check: checkPause(kind, at),
   scope: { show: [kind, 'cell'], mode: 'voltage', window: [200, 800] },
 });
 
@@ -632,7 +639,7 @@ const twoPauses = {
   title: 'Stop at once, stay stopped',
   engine: 'spiking',
   client: 'Hippocampus, CA3',
-  job: `This cell fires about every 11 ms. A burst on line S should make it pause for 40 to 110 ms, then carry on. A burst on line L should silence it at once, with no spike after the burst's second spike (5 ms in), and keep it silent for at least ${LONG} ms.`,
+  job: `This cell fires about every 11 ms. A burst on line S should make it pause for 40 to 110 ms, then carry on. A burst on line L should silence it at once, with no spike from 4 ms after the burst starts, and keep it silent for at least ${LONG} ms.`,
   palette: {
     cells: ['pv', 'som'],
     receptors: ['ampa', 'nmda', 'gabaa', 'gabab'],
@@ -641,7 +648,7 @@ const twoPauses = {
   },
   rules: [],
   start: pauseStart,
-  tests: [pauseTest('S'), pauseTest('L')],
+  tests: [pauseTest('S'), pauseTest('L'), pauseTest('L', LATER, 'burst on line L, 5.5 ms later')],
   view: null,
   hints: [
     'Both lines release glutamate, so each needs an inhibitory cell to act for it. Watch how soon each kind of inhibition takes hold, and how long it lasts.',
@@ -841,7 +848,7 @@ const everyTerminal = {
     { id: '2-5-c',
       text: 'A motor neuron\'s branch inside the spinal cord releases {0}, the same as at the muscle.',
       blanks: [{ answer: 'acetylcholine', options: ['acetylcholine', 'glutamate', 'GABA'] }],
-      card: { q: 'What does a motor neuron release onto Renshaw cells in the spinal cord?', a: 'Acetylcholine, as at the muscle (Dale\'s principle)' } },
+      card: { q: 'What does a motor neuron release onto Renshaw cells in the spinal cord?', a: 'Acetylcholine, as at the muscle' } },
     { id: '2-5-d',
       text: 'Renshaw cells feed {0} back onto the motor neurons that excite them.',
       blanks: [{ answer: 'inhibition', options: ['inhibition', 'excitation', 'acetylcholine'] }],

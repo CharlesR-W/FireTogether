@@ -4,7 +4,7 @@
 //   &mock        use the development mock instead of the real modules
 import { h, fill } from './dom.js';
 import { loadSource } from './source.js';
-import { state, initSave, openLevel, persist, emit } from './store.js';
+import { state, initSave, openLevel, persist, flush, adoptSave, SAVE_KEY, on, emit } from './store.js';
 import { mountLevel } from './level.js';
 import { mountMap } from './map.js';
 import { mountNotebook } from './notebook.js';
@@ -16,6 +16,7 @@ const params = new URLSearchParams(location.search);
 const root = document.getElementById('app');
 const top = h('header', { class: 'topbar' });
 const screen = h('div', { class: 'screen' });
+const saveWarn = h('div', { class: 'save-warn', role: 'alert' });
 let current = null, tour = null;
 
 /** Notebook ids that belong to a level that still exists (a save may hold old ones). */
@@ -28,6 +29,7 @@ const app = {
     try { current?.destroy?.(); } catch (e) { console.error(e); }
     current = null;
     document.querySelectorAll('.modal-back, .float').forEach((x) => x.remove());
+    root.inert = false;
     state.screen = name;
     try {
       if (name === 'map') mountMap(screen, app);
@@ -94,11 +96,29 @@ function syncUrl() {
   history.replaceState(null, '', q ? `?${q}` : location.pathname);
 }
 
+// A save that cannot be written (storage blocked or full) is said once, and stays said.
+function drawSaveWarn() {
+  if (!state.saveFailed) { fill(saveWarn); return; }
+  const retry = h('button', { class: 'link', type: 'button' }, 'Try again');
+  retry.addEventListener('click', () => { persist(true); });
+  fill(saveWarn, h('b', null, 'Your progress is not being saved. '),
+    'This browser is refusing to store it (storage is blocked or full), so it will be lost when this tab closes. ', retry);
+}
+on((what) => {
+  if (what === 'savefail') drawSaveWarn();
+  if (what === 'save' && state.src) {
+    // another tab saved: show its progress here too
+    app.refreshTop();
+    if (state.screen === 'map' || state.screen === 'notebook') app.show(state.screen);
+  }
+});
+
 async function boot() {
-  fill(root, top, screen);
+  fill(root, top, saveWarn, screen);
   state.src = await loadSource({ forceMock: params.has('mock'), dev: params.has('dev') });
   state.unlockAll = params.has('unlock');
   initSave(params.has('reset'));
+  drawSaveWarn();
   if (params.has('level') && state.src.levelById(params.get('level'))) app.openLevel(params.get('level'), { ref: params.has('ref') });
   else if (params.has('notebook')) app.show('notebook');
   else app.show('map');
@@ -119,8 +139,11 @@ window.FT = {
   levels: () => state.src.levels.map((l) => ({ id: l.id, title: l.title, engine: l.engine || 'spiking', chapter: l.chapterN, view: l.view || null })),
 };
 
-// write any pending save when the tab goes away
-addEventListener('pagehide', () => persist(true));
-document.addEventListener('visibilitychange', () => { if (document.hidden) persist(true); });
+// write any unsaved changes when the tab goes away (nothing, if there are none:
+// an idle tab must not overwrite what another tab saved)
+addEventListener('pagehide', () => flush());
+document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+// another tab saved: take its progress (solved levels and notebook entries are joined)
+addEventListener('storage', (e) => { if (e.key === SAVE_KEY && e.newValue) adoptSave(e.newValue); });
 
 boot().catch((e) => { console.error(e); fill(root, h('pre', { style: { padding: '20px', color: '#ff5c5c' } }, `Failed to start: ${e.stack || e.message}`)); });

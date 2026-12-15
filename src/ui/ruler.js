@@ -4,6 +4,7 @@
 // adapts over days) gets a second, dashed tick.
 import { h, s, fill } from './dom.js';
 import { C, receptorColour, role, roleColour, abbrName, fmtTau } from './theme.js';
+import { givenDrugs } from './drugs.js';
 
 const T0 = 0.1, T1 = 7 * 86400e3;
 const DECADES = [[0.1, '0.1 ms'], [1, '1 ms'], [10, '10 ms'], [100, '100 ms'], [1e3, '1 s'], [10e3, '10 s'], [60e3, '1 min'], [600e3, '10 min'], [3600e3, '1 h'], [86400e3, '1 day'], [T1, '1 week']];
@@ -11,15 +12,16 @@ const DECADES = [[0.1, '0.1 ms'], [1, '1 ms'], [10, '10 ms'], [100, '100 ms'], [
 /** Part ids in use on the canvas, and the palette's ids. */
 export function tauParts(parts, level, build) {
   const used = new Set();
-  for (const n of build.nodes) {
+  const list = (x) => (Array.isArray(x) ? x : []);
+  for (const n of list(build.nodes)) {
     used.add(n.type);
-    for (const c of n.channels || parts[n.type]?.params?.channels || []) used.add(c);
+    for (const c of list(n.channels ?? parts[n.type]?.params?.channels)) used.add(c);
   }
-  for (const e of build.edges) { used.add(e.receptor); if (e.rule && e.rule !== 'none') used.add(e.rule); }
-  for (const d of build.drugs || []) used.add(d);
+  for (const e of list(build.edges)) { used.add(e.receptor); if (e.rule && e.rule !== 'none') used.add(e.rule); }
+  for (const d of givenDrugs(build)) used.add(d.id);
   const pal = new Set();
   for (const [k, v] of Object.entries(level.palette || {})) if (Array.isArray(v) && k !== 'delays') for (const id of v) if (typeof id === 'string') pal.add(id);
-  const timed = (id) => parts[id]?.tau > 0 || slowTau(parts[id]) > 0;
+  const timed = (id) => typeof id === 'string' && (parts[id]?.tau > 0 || slowTau(parts[id]) > 0);
   return { used: [...used].filter(timed), palette: [...pal].filter((id) => timed(id) && !used.has(id)) };
 }
 
@@ -68,21 +70,43 @@ export function renderRuler(host, { parts, level, build }) {
   const rows = ROW_Y.map(() => []);
   const GAP = 7;   // clear space between neighbouring labels
   const overlap = (r, a, b) => r.reduce((acc, [p, q]) => acc + Math.max(0, Math.min(b, q) - Math.max(a, p)), 0);
+  // Leader lines must not cross each other or run through another label
+  // (labels crowd where several parts adapt over about a week).
+  const segs = [], boxes = [];
+  const xAt = (g, y) => (g.y2 === g.y1 ? g.x1 : g.x1 + ((g.x2 - g.x1) * (y - g.y1)) / (g.y2 - g.y1));
+  const hitsBox = (g, b) => {
+    const yt = Math.max(b.yt, g.y1), yb = Math.min(b.yb, g.y2);
+    if (yt > yb) return false;
+    const xa = xAt(g, yt), xb = xAt(g, yb);
+    return Math.max(xa, xb) > b.a && Math.min(xa, xb) < b.b;
+  };
+  const cross = (g, q) => {
+    const d = (q.y2 - q.y1) * (g.x2 - g.x1) - (q.x2 - q.x1) * (g.y2 - g.y1);
+    if (!d) return false;
+    const u = ((q.x2 - q.x1) * (g.y1 - q.y1) - (q.y2 - q.y1) * (g.x1 - q.x1)) / d;
+    const v = ((g.x2 - g.x1) * (g.y1 - q.y1) - (g.y2 - g.y1) * (g.x1 - q.x1)) / d;
+    return u > 0 && u < 1 && v > 0 && v < 1 && g.y1 + u * (g.y2 - g.y1) < ya - 2;   // meeting at the axis is fine
+  };
+  const tangles = (g, b) => segs.filter((q) => cross(g, q) || hitsBox(q, b)).length + boxes.filter((q) => hitsBox(g, q)).length;
   // Each label tries every row, first centred on its tick, then nudged sideways
-  // further each time (the leader line shows whose it is); a canvas part that still finds no room overlaps
-  // least; a palette part is left unlabelled.
+  // further each time (the leader line shows whose it is). Overlap with other
+  // labels costs most; among places that overlap equally, fewest tangles wins. A canvas part that finds no
+  // clean place takes the cheapest; a palette part is left unlabelled.
   for (const it of items) {
     const w = it.text.length * 6.1 + GAP;
     const clampC = (c) => Math.max(L + w / 2, Math.min(R + 20 - w / 2, c));
     const tries = [0, -0.5, 0.5, -1, 1, -1.5, 1.5, -2.2, 2.2, -3, 3].map((f) => clampC(it.x + f * w));
     let best = null;
     for (const c of tries) for (let k = 0; k < rows.length; k++) {
-      const o = overlap(rows[k], c - w / 2, c + w / 2);
-      if (!best || o < best.o) best = { o, c, k };
+      const g = { x1: c, y1: ROW_Y[k] + 3, x2: it.x, y2: ya };
+      const b = { a: c - w / 2 + GAP / 2, b: c + w / 2 - GAP / 2, yt: ROW_Y[k] - 8, yb: ROW_Y[k] + 2 };
+      const ov = overlap(rows[k], c - w / 2, c + w / 2), o = ov * 1000 + tangles(g, b);   // overlap first, then tangles
+      if (!best || o < best.o) best = { o, ov, c, k, g, b };
       if (o === 0) break;
     }
-    if (best.o > 0 && !it.on) { it.row = -1; continue; }
+    if (best.ov > 0 && !it.on) { it.row = -1; continue; }
     rows[best.k].push([best.c - w / 2, best.c + w / 2]); it.row = best.k; it.lx = best.c;
+    segs.push(best.g); boxes.push(best.b);
   }
   for (const it of items.sort((a, b) => a.on - b.on)) {
     const col = colourOf(parts, it.id);

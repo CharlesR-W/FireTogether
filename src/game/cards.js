@@ -53,7 +53,12 @@ export function makeCards(chapters, notebook = {}, { exclude = [], includeTold =
   return out;
 }
 
-const cell = (x) => String(x ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+// One field: no tabs or line breaks; a field with a double quote is quoted
+// (internal quotes doubled), so a leading " cannot open a field that runs on.
+const cell = (x) => {
+  const t = String(x ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+  return t.includes('"') ? `"${t.replace(/"/g, '""')}"` : t;
+};
 
 // Anki (2.1.54+) reads these header lines, so the file imports with no setup.
 export const ANKI_HEADER = '#separator:tab\n#html:false\n#tags column:3\n';

@@ -46,6 +46,7 @@ if (!file) {
   const given = [...new Set((level.start?.nodes || []).map((n) => n.type))].filter((t) => !(pal.cells || []).includes(t));
   if (given.length) { out(' parts the level placed (their cards):'); for (const id of given) out(card(id)); }
   if (pal.stp) out(' short-term plasticity on a synapse (stp): "dep" = depressing: each spike uses up some of the ready transmitter, which refills over about half a second; "fac" = facilitating: calcium left in the terminal makes each spike in a quick train release more than the last');
+  if (pal.doses?.length) out(` doses: each drug can be given at ${pal.doses.join(', ')} times the standard dose; write a drug as {"id": "<drug>", "dose": <one of these>} instead of "<drug>" in the build's drugs list (a bare id means dose 1)`);
   const special = (level.rules || []).filter((r) => typeof r === 'function').length;
   if (special) out(` (${special} special rule(s) for this level: the editor says what they are when a build breaks them)`);
   const rest = Object.fromEntries(Object.entries(pal).filter(([k]) => !['cells', 'receptors', 'channels', 'rules', 'drugs'].includes(k)));

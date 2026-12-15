@@ -55,25 +55,68 @@ export function normalise(raw) {
   if (isObj(raw.levels)) for (const [id, rec] of Object.entries(raw.levels)) out.levels[id] = cleanLevel(rec);
   if (isObj(raw.notebook)) for (const [id, v] of Object.entries(raw.notebook)) if (v) out.notebook[id] = true;
   if (isObj(raw.settings)) out.settings = { ...raw.settings };
+  // settings the notebook export reads: a list of ids, and a strict boolean
+  if ('exportExclude' in out.settings) out.settings.exportExclude = Array.isArray(out.settings.exportExclude) ? out.settings.exportExclude.filter((x) => typeof x === 'string') : [];
+  if ('exportTold' in out.settings) out.settings.exportTold = out.settings.exportTold === true;
   out.version = VERSION;
   return out;
 }
 
-const store = (s) => s ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+// Some browsers throw on merely reading `localStorage` (storage blocked, sandboxed
+// frames), so even reaching it happens inside a try. With no storage the save
+// lives in memory for the session and writeSave reports false.
+function store(s) {
+  if (s) return s;
+  try { return typeof localStorage !== 'undefined' && localStorage ? localStorage : null; } catch { return null; }
+}
 
 export function loadSave(storage) {
-  const st = store(storage);
-  if (!st) return emptySave();
-  try { return normalise(JSON.parse(st.getItem(KEY) ?? 'null')); } catch { return emptySave(); }
+  try {
+    const st = store(storage);
+    return st ? normalise(JSON.parse(st.getItem(KEY) ?? 'null')) : emptySave();
+  } catch { return emptySave(); }
 }
 
+/** Returns true when the save reached storage; false if storage is missing, blocked or full. */
 export function writeSave(save, storage) {
-  const st = store(storage);
-  if (!st) return false;
-  try { st.setItem(KEY, JSON.stringify(save)); return true; } catch { return false; }
+  if (!isObj(save)) return false;          // never overwrite a save with nothing
+  try {
+    const st = store(storage);
+    if (!st) return false;
+    st.setItem(KEY, JSON.stringify(save)); return true;
+  } catch { return false; }
 }
 
-export function wipeSave(storage) { const st = store(storage); try { st?.removeItem(KEY); } catch {} }
+/** Can anything be written at all? (false when storage is blocked; a full store still says true.) */
+export function storageWorks(storage) {
+  try {
+    const st = store(storage);
+    if (!st) return false;
+    st.setItem(`${KEY}.probe`, '1'); st.removeItem(`${KEY}.probe`); return true;
+  } catch { return false; }
+}
+
+export function wipeSave(storage) { try { store(storage)?.removeItem(KEY); } catch {} }
+
+/**
+ * Two saves of the same player (say, from two open tabs) joined so that no
+ * progress is lost: `newer` wins field by field, but solved levels, best scores
+ * and notebook entries are the union of both. Builds, attempts and settings come
+ * from `newer` unless only `older` has them.
+ */
+export function mergeSaves(newer, older) {
+  const a = normalise(newer), b = normalise(older);
+  const out = { ...a, levels: { ...a.levels }, notebook: { ...b.notebook, ...a.notebook }, settings: { ...b.settings, ...a.settings } };
+  for (const [id, rb] of Object.entries(b.levels)) {
+    const ra = a.levels[id];
+    if (!ra) { out.levels[id] = rb; continue; }
+    out.levels[id] = { ...rb, ...ra, solved: ra.solved || rb.solved, best: bestOf(ra.best, rb.best),
+      build: ra.build || rb.build, attempts: ra.attempts.length >= rb.attempts.length ? ra.attempts : rb.attempts };
+    const hints = Math.max(num(ra.hints) || 0, num(rb.hints) || 0);
+    if (hints) out.levels[id].hints = hints;
+  }
+  return out;
+}
 
 /** The record for a level, created if missing. */
 export function levelRec(save, id) {

@@ -33,9 +33,10 @@ function experimentEntry(exp, rec) {
 export function mountNotebook(root, app) {
   const { chapters, parts } = app.state.src;
   const nb = app.state.save.notebook;
-  const excluded = new Set(app.state.save.settings.exportExclude || []);
+  const ex0 = app.state.save.settings.exportExclude;
+  const excluded = new Set(Array.isArray(ex0) ? ex0.filter((x) => typeof x === 'string') : []);
   // statements marked `told` (the reveal said so; the player did not see it) stay out of the export unless asked for
-  let withTold = !!app.state.save.settings.exportTold;
+  let withTold = app.state.save.settings.exportTold === true;
   const toldBoxes = [];
   const status = levelStatus(chapters, app.state.save, app.state.unlockAll);
 

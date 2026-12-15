@@ -301,7 +301,7 @@ export function createScope(host, ctx) {
     fill(title, 'Scope', h('span', { class: 'sub' }, `· ${MODE_NAME[mode]}, ${span} (${tst?.name ?? '—'})`));
     fill(lights, ...lv.tests.map((t, k) => {
       const r = out?.tests?.[k];
-      const el = h('button', { class: `light${r ? (r.pass ? ' pass' : ' fail') : ''}${k === i ? ' on' : ''}`, title: t.name, type: 'button' }, h('i'), t.name);
+      const el = h('button', { class: `light${r ? (r.pass ? ' pass' : ' fail') : ''}${k === i ? ' on' : ''}`, title: t.name, type: 'button' }, h('i'), h('span', null, t.name));
       el.addEventListener('click', () => ctx.onPickTest(k));
       return el;
     }));
@@ -354,7 +354,7 @@ export function createScope(host, ctx) {
 }
 
 /** Readout tiles; long values shrink rather than wrap. */
-export function readoutEls(list, max = 5) {
+export function readoutEls(list, max = Infinity) {
   return (list || []).slice(0, max).map((r, k) => {
     const text = `${r.value}${r.ok === true ? ' ✓' : r.ok === false ? ' ✗' : ''}`;
     const len = text.length;

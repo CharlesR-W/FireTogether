@@ -61,6 +61,9 @@ export function createCanvas(host, ctx) {
     svg.setAttribute('viewBox', `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
     const weights = ctx.finalWeights?.() || {};
     const labelled = new Set();
+    // synapses between the same two cells in the same direction bow out further
+    // one after another, so each has its own path to click
+    const lanes = new Map();
     for (const e of b.edges) {
       const a = byId[e.from], z = byId[e.to];
       if (!a || !z) continue;
@@ -72,7 +75,9 @@ export function createCanvas(host, ctx) {
       const end = key === 'mod' || sign === 0 ? 'dot' : sign < 0 ? 'bar' : 'arr';
       const wScale = weights[e.id] ?? 1;
       const width = (0.9 + 1.05 * (e.strength ?? 1)) * Math.max(0.35, Math.min(2.6, wScale));
-      const geo = edgeGeometry(a, z, nodeR(a), nodeR(z) + (end === 'bar' ? 2 : 5));
+      const pair = `${e.from}>${e.to}`, lane = lanes.get(pair) || 0;
+      lanes.set(pair, lane + 1);
+      const geo = edgeGeometry(a, z, nodeR(a), nodeR(z) + (end === 'bar' ? 2 : 5), lane);
       const isSel = sel?.kind === 'edge' && sel.id === e.id;
       const g = s('g', { class: `edge${isSel ? ' sel' : ''}`, 'data-id': e.id });
       g.append(
@@ -216,6 +221,19 @@ export function createCanvas(host, ctx) {
 
   svg.addEventListener('pointerdown', (ev) => { if (ev.button === 0 && !drag && !wire) ctx.onBlank(); });
 
+  // an interrupted gesture (touch cancelled, capture lost) leaves nothing behind:
+  // a dragged cell goes back where it was, a half-drawn wire disappears
+  function cancelGesture() {
+    if (drag) { const d = drag; drag = null; if (d.moved) { d.node.x = d.orig.x; d.node.y = d.orig.y; render(); } }
+    if (wire) {
+      const w = wire; wire = null;
+      svg.classList.remove('wiring'); w.line.remove();
+      for (const g of gNodes.children) g.classList.remove('target');
+    }
+  }
+  svg.addEventListener('pointercancel', cancelGesture);
+  svg.addEventListener('lostpointercapture', () => { if (drag || wire) cancelGesture(); });
+
   // ---------- palette drop support ----------
 
   let ghost = null;
@@ -273,15 +291,16 @@ function edgeLabel(e, P) {
 }
 
 /** Quadratic curve from a to z, bowed to the left of travel so reciprocal edges separate. */
-export function edgeGeometry(a, z, ra, rz) {
+export function edgeGeometry(a, z, ra, rz, lane = 0) {
   if (a === z || (a.x === z.x && a.y === z.y)) {
-    const x = a.x, y = a.y - ra;
-    const mid = { x, y: y - 32 };
-    return { d: `M${x - 6},${y} C${x - 30},${y - 42} ${x + 30},${y - 42} ${x + 6},${y + 1}`, mid, at: () => mid };
+    const x = a.x, y = a.y - ra, k = 14 * lane, wd = 30 + 8 * lane;
+    const mid = { x, y: y - 32 - k };
+    return { d: `M${x - 6},${y} C${x - wd},${y - 42 - 1.35 * k} ${x + wd},${y - 42 - 1.35 * k} ${x + 6},${y + 1}`, mid, at: () => mid };
   }
   const dx = z.x - a.x, dy = z.y - a.y, L = Math.hypot(dx, dy);
   const nx = -dy / L, ny = dx / L;
-  const bow = Math.min(46, 0.16 * L + 8);
+  // a quadratic's middle sits halfway to its control point: 2 × 14 px apart per lane
+  const bow = Math.min(46, 0.16 * L + 8) + 28 * lane;
   const c = { x: (a.x + z.x) / 2 + nx * bow, y: (a.y + z.y) / 2 + ny * bow };
   const u1 = unit(c.x - a.x, c.y - a.y), u2 = unit(c.x - z.x, c.y - z.y);
   const p1 = { x: a.x + u1.x * ra, y: a.y + u1.y * ra }, p2 = { x: z.x + u2.x * rz, y: z.y + u2.y * rz };

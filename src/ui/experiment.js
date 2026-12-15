@@ -5,12 +5,13 @@
 import { h, fill } from './dom.js';
 import { plotResult, readoutEls, legendEls, resolveShow } from './scope.js';
 import { shortName } from './theme.js';
+import { givenDrugs, drugText, doseLabel } from './drugs.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const portsOf = (b) => Object.fromEntries((b.nodes || []).filter((n) => n.port).map((n) => [n.port, n.id]));
 
 /** Words for what experiment.build changes in the reference ("without PV basket; GABA-A → GABA-B"). */
-export function describeChange(ref, alt, parts = {}) {
+export function describeChange(ref, alt, parts = {}, doses = null) {
   if (!ref || !alt) return 'changed';
   const nm = (n) => n?.label || parts[n?.type]?.name || n?.type || n?.id || '?';
   const rn = (id) => parts[id]?.name || id;
@@ -54,11 +55,16 @@ export function describeChange(ref, alt, parts = {}) {
   out.push(...new Set(other));
   if (lostEdges) out.push(`${lostEdges} synapse${lostEdges > 1 ? 's' : ''} cut`);
   if (newEdges && !added.length) out.push(`${newEdges} synapse${newEdges > 1 ? 's' : ''} added`);
-  const dr = new Set(ref.drugs || []), da = new Set(alt.drugs || []);
-  for (const d of da) if (!dr.has(d)) out.push(`with ${rn(d)}`);
-  for (const d of dr) if (!da.has(d)) out.push(`without ${rn(d)}`);
+  const dr = new Map(givenDrugs(ref).map((d) => [d.id, d.dose])), da = new Map(givenDrugs(alt).map((d) => [d.id, d.dose]));
+  for (const [d, dose] of da) {
+    if (!dr.has(d)) out.push(`with ${drugText(rn(d), dose, doses)}`);
+    else if (dr.get(d) !== dose) out.push(`${rn(d)} at ${doseWords(dose, doses)} instead of ${doseWords(dr.get(d), doses)}`);
+  }
+  for (const d of dr.keys()) if (!da.has(d)) out.push(`without ${rn(d)}`);
   return out.join('; ') || 'changed';
 }
+
+const doseWords = (x, doses) => { const l = doseLabel(x, doses); return x === 1 ? 'the standard dose' : l.startsWith('×') ? l : `the ${l} dose`; };
 
 /** Readouts for one experiment result: experiment.readout if given, else the test's own. */
 function readoutsFor(exp, run, level, test, build, m, portsOf) {
@@ -77,7 +83,7 @@ export function experimentStep(box, ctx) {
   const exp = level.experiment;
   const test = level.tests?.[exp.test ?? 0] || level.tests?.[0];
   let cancelled = false, timer = null;
-  const changed = exp.label || describeChange(level.reference, exp.build, parts);
+  const changed = exp.label || describeChange(level.reference, exp.build, parts, level.palette?.doses);
 
   const opts = h('div', { class: 'exp-opts', role: 'radiogroup' });
   const status = h('div', { class: 'exp-status dim' }, 'Pick what you think will happen. Then the experiment runs.');
@@ -117,7 +123,9 @@ export function experimentStep(box, ctx) {
     try { b = ctx.runTest(level, test, clone(exp.build)); } catch (e) { b = { result: null, readouts: [], fail: { text: e.message } }; }
     if (cancelled) return;
     btns.forEach((bt, k) => { bt.classList.toggle('right', k === exp.answer); bt.classList.toggle('wrong', k === i && !right); });
-    ctx.onRecord({ picked: i, right });
+    // only an experiment that ran is an observation; otherwise offer to run it again
+    const ran = !!(a.result && b.result);
+    const saved = ran ? ctx.onRecord({ picked: i, right }) !== false : false;
     // room for the rows the test shows; drawPair trims this if the modal would scroll
     const nShow = resolveShow(level.reference, test.scope?.show).length;
     const learns = (level.reference.edges || []).some((e) => e.rule && e.rule !== 'none');
@@ -129,20 +137,31 @@ export function experimentStep(box, ctx) {
     fill(status,
       right ? h('span', { class: 'ok' }, `Your prediction was right: ${exp.options[i]}.`)
         : h('span', null, h('span', { class: 'bad' }, `You predicted “${exp.options[i]}”.`), ` In fact: ${exp.options[exp.answer]}.`),
-      h('span', { class: 'dim small' }, ' Saved to your notebook ✓'),
-      exp.after ? h('p', { class: 'exp-after' }, exp.after) : null);
+      ran ? h('span', { class: `small ${saved ? 'dim' : 'bad'}` }, saved ? ' Saved to your notebook ✓' : ' Added to your notebook, but this browser would not save it.') : null,
+      ran && exp.after ? h('p', { class: 'exp-after' }, exp.after) : null,
+      ran ? null : h('p', { class: 'exp-after' }, h('span', { class: 'bad' }, 'The experiment did not run, so it is not in your notebook yet. '), retryBtn(i)));
     go.disabled = false; go.focus();
+  }
+
+  function retryBtn(i) {
+    const b = h('button', { class: 'btn small', type: 'button' }, 'Run it again');
+    b.addEventListener('click', () => {
+      fill(stage); fill(status, h('span', { class: 'runningline' }, 'Running both versions…'));
+      timer = setTimeout(() => requestAnimationFrame(() => { timer = setTimeout(() => { if (!cancelled) runBoth(i); }, 0); }), 30);
+    });
+    return b;
   }
 
   function panel(title, run, build, H, cls) {
     const box2 = h('div', { class: `exp-panel ${cls}` });
     const head = h('div', { class: 'exp-head' }, title);
     const plot = h('div', { class: 'exp-plot', style: { height: `${H}px` } });
-    const ro = h('div', { class: 'readouts' }, ...readoutEls(readoutsFor(exp, run, level, test, build, ctx.m || {}, portsOf), 3));
+    // every readout, scrolling beside the plot if there are more than fit
+    const ro = h('div', { class: 'readouts', style: { maxHeight: `${H}px` } }, ...readoutEls(readoutsFor(exp, run, level, test, build, ctx.m || {}, portsOf)));
     const leg = h('div', { class: 'legend' });
     box2.append(head, h('div', { class: 'exp-body' }, plot, ro), leg);
     if (!run.result) plot.append(h('div', { class: 'empty' }, `This version did not run: ${run.fail?.text || 'no result'}`));
-    return { el: box2, plot, leg, run, build, H };
+    return { el: box2, plot, ro, leg, run, build, H };
   }
 
   /** Draw both plots with the same label width and scale, so they compare by eye.
@@ -161,7 +180,7 @@ export function experimentStep(box, ctx) {
         const over = box.scrollHeight - box.clientHeight;
         if (over > 0) for (const p of [pa, pb]) {
           p.H = Math.max(Math.min(p.H, 120), Math.round(p.H * 0.74), p.H - Math.ceil(over / 2));
-          p.plot.style.height = `${p.H}px`;
+          p.plot.style.height = `${p.H}px`; p.ro.style.maxHeight = `${p.H}px`;
         }
         live.forEach((p) => p.plot.append(draw(p, { L, hi }).svg));
       } catch (e) { console.error(e); for (const p of live) p.plot.append(h('div', { class: 'empty' }, `Could not draw: ${e.message}`)); }

@@ -5,6 +5,7 @@ import { C, glyphIcon, tauText, shortName, receptorColour } from './theme.js';
 import { partCard, partColourClass } from './partcard.js';
 import { ruleText } from './progress.js';
 import { STP } from './inspector.js';
+import { givenDrugs } from './drugs.js';
 
 const PLACEABLE = new Set(['cell', 'population', 'modulator']);
 const SECTION = { cells: 'Cells', receptors: 'Synapses', channels: 'Channels', rules: 'Plasticity rules', drugs: 'Drugs' };
@@ -34,7 +35,7 @@ export function renderLeft(col, ctx) {
   function draw() {
     fill(list);
     const pal = level.palette || {};
-    const keys = ['cells', 'receptors', 'channels', 'rules', ...Object.keys(pal).filter((k) => !['cells', 'receptors', 'channels', 'rules', 'drugs', 'max', 'stp', 'delays', 'maps'].includes(k) && Array.isArray(pal[k])), 'drugs'];
+    const keys = ['cells', 'receptors', 'channels', 'rules', ...Object.keys(pal).filter((k) => !['cells', 'receptors', 'channels', 'rules', 'drugs', 'max', 'stp', 'delays', 'maps', 'doses'].includes(k) && Array.isArray(pal[k])), 'drugs'];
     for (const k of keys) {
       const ids = (pal[k] || []).filter((id) => typeof id === 'string');
       if (!ids.length) continue;
@@ -59,7 +60,7 @@ export function renderLeft(col, ctx) {
     const p = parts[id] || { name: id };
     const cls = partColourClass(parts, id);
     if (section === 'drugs') {
-      const on = (ctx.build().drugs || []).includes(id);
+      const on = givenDrugs(ctx.build()).some((d) => d.id === id);
       const el = h('div', { class: `part toggle${on ? ' on' : ''}`, 'data-id': id, title: 'Click to give or withdraw' },
         h('span', { class: 'box' }), h('div', { class: 't' }, h('b', { class: 'mod' }, p.name), h('span', null, p.blurb || '')), h('span', { class: 'tau' }, tauText(p)));
       el.addEventListener('click', () => { ctx.onToggleDrug(id); setCard(id); });
@@ -85,6 +86,11 @@ export function renderLeft(col, ctx) {
   draw();
   return {
     redraw: draw,
+    /** Match the drug switches to the build (after undo, Clear, the bar above the canvas). */
+    syncDrugs() {
+      const given = new Set(givenDrugs(ctx.build()).map((d) => d.id));
+      for (const el of list.querySelectorAll('.part.toggle')) el.classList.toggle('on', given.has(el.dataset.id));
+    },
     showCard(id) { setCard(id); cardSlot.scrollIntoView?.({ block: 'nearest' }); },
     setTestStatus(statuses) {
       fill(jobTests, ...level.tests.map((t, i) => h('span', { class: statuses?.[i] ?? '' }, t.name)));
@@ -96,11 +102,25 @@ function houseRules(ctx) {
   const n = ctx.level.chapterN;
   const chs = ctx.chapters.filter((c) => c.chapter?.rule && (n == null || c.chapter.n <= n));
   if (!chs.length) return h('div', { class: 'dim', style: { fontSize: '12px' } }, 'None yet.');
-  return h('div', { class: 'rules' }, ...chs.map((c) => {
-    const el = h('div', { class: `rule${c.chapter.n === n ? ' new' : ''}`, title: ruleText(c.chapter) }, h('span', { class: 'n' }, c.chapter.n), ruleText(c.chapter));
+  const lines = chs.map((c) => {
+    const el = h('div', { class: `rule${c.chapter.n === n ? ' new' : ' old'}`, title: ruleText(c.chapter) }, h('span', { class: 'n' }, c.chapter.n), ruleText(c.chapter));
     el.addEventListener('click', () => el.classList.toggle('open'));
     return el;
-  }));
+  });
+  const box = h('div', { class: 'rules' }, ...lines);
+  // with the level's own rules as well, the earlier chapters' rules fold into
+  // one line, so the parts list below keeps its room
+  const old = chs.filter((c) => c.chapter.n !== n);
+  if (old.length > 1 && old.length + 1 + levelRuleLines(ctx.level).length > 5) {
+    const ns = old.map((c) => c.chapter.n);
+    const fold = h('div', { class: 'rule fold', role: 'button', tabindex: 0, title: 'Show the earlier rules' });
+    const set = (open) => { box.classList.toggle('folded', !open); fill(fold, h('span', { class: 'n' }, `${ns[0]}–${ns.at(-1)}`), open ? 'Hide the earlier rules ▴' : 'Earlier rules still apply ▾'); };
+    fold.addEventListener('click', () => set(box.classList.contains('folded')));
+    fold.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fold.click(); } });
+    box.prepend(fold);
+    set(false);
+  }
+  return box;
 }
 
 // The level's own rules (level.rules): named ones with their short text, a rule
@@ -157,13 +177,19 @@ function dragToPlace(el, type, ctx, onClick) {
       floating.style.visibility = over ? 'hidden' : 'visible';
       ctx.canvas().showGhost(type, over ? { x: e.clientX, y: e.clientY } : null);
     };
-    const up = (e) => {
-      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    const end = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel);
       ctx.canvas().showGhost(null);
+      floating?.remove();
+    };
+    const up = (e) => {
+      if (e.pointerId !== ev.pointerId) return;
+      end();
       if (!floating) { onClick(); return; }
-      floating.remove();
       ctx.onPlace(type, { x: e.clientX, y: e.clientY });
     };
-    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    // a cancelled gesture places nothing
+    const cancel = (e) => { if (e.pointerId === ev.pointerId) end(); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', cancel);
   });
 }

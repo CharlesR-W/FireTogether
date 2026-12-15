@@ -72,7 +72,7 @@ const stateCheck = (want) => (r, { m, ports }) => {
   let fail = null;
   if (want === 'wake' && !awake) fail = { id: 'no-wake', text: 'It began awake and drifted off anyway. Nothing stops the sleep-on cells, so they win from any starting point: a switch needs both sides to push back.' };
   else if (want === 'sleep' && !asleep) fail = { id: 'wont-sleep', text: 'It began asleep and woke up by itself. Something is holding arousal up even while the sleep-on cells fire, so this state cannot last.' };
-  else if (!orexinRight) fail = { id: 'orexin-off', text: `The two states hold, but the orexin cells are nearly silent while awake (${r1(orx)} Hz). In the brain they fire throughout waking and stop in sleep: they are on the arousal side of the switch.` };
+  else if (!orexinRight) fail = { id: 'orexin-off', text: `The two states hold, but the orexin cells are nearly silent while awake (${r1(orx)} Hz). In the brain these cells fire most during active waking and stop in sleep: they are on the arousal side of the switch.` };
   return { pass: !fail, readouts, fail };
 };
 
@@ -95,7 +95,7 @@ const switchHolds = {
   title: 'The switch that holds',
   engine: 'rate',
   client: 'Hypothalamus, sleep medicine clinic',
-  job: 'The sleep-on cells of the VLPO already inhibit the arousal cells. Finish the switch so that waking and sleep are each states the brain can stay in: started awake it stays awake, started asleep it stays asleep, and a noisy half-hour does not throw it back and forth. The orexin cells, as in the brain, must be firing throughout waking.',
+  job: 'The sleep-on cells of the VLPO already inhibit the arousal cells. Finish the switch so that waking and sleep are each states the brain can stay in: started awake it stays awake, started asleep it stays asleep, and a noisy half-hour does not throw it back and forth. The orexin cells, as in the brain, must be firing while it is awake.',
   palette: {
     cells: [],
     receptors: ['alpha1', 'alpha2', 'ox', 'gabaa'],
@@ -108,8 +108,8 @@ const switchHolds = {
   tests: [
     { name: 'started awake', stimulus: { duration: 4000, init: { lc: 40, vlpo: 0, orx: 20 } }, check: stateCheck('wake'), scope: SLEEP_SCOPE },
     { name: 'started asleep', stimulus: { duration: 4000, init: { lc: 0, vlpo: 60, orx: 0 } }, check: stateCheck('sleep'), scope: SLEEP_SCOPE },
-    { name: 'a noisy day', stimulus: { duration: NOISY, noise: 0.8, init: { lc: 40, vlpo: 0, orx: 20 } }, check: flickerCheck(true), scope: { ...SLEEP_SCOPE, window: [0, NOISY] }, opts: { sample: 10 } },
-    { name: 'a noisy night', stimulus: { duration: NOISY, noise: 0.8, init: { lc: 0, vlpo: 60, orx: 0 } }, check: flickerCheck(false), scope: { ...SLEEP_SCOPE, window: [0, NOISY] }, opts: { sample: 10 } },
+    { name: 'a noisy day', stimulus: { duration: NOISY, noise: 0.8, init: { lc: 40, vlpo: 0, orx: 20 } }, check: flickerCheck(true), scope: { ...SLEEP_SCOPE, window: [0, NOISY] }, opts: { sample: 10 }, seed: 6 },
+    { name: 'a noisy night', stimulus: { duration: NOISY, noise: 0.8, init: { lc: 0, vlpo: 60, orx: 0 } }, check: flickerCheck(false), scope: { ...SLEEP_SCOPE, window: [0, NOISY] }, opts: { sample: 10 }, seed: 6 },
   ],
   view: null,
   hints: [
@@ -118,7 +118,7 @@ const switchHolds = {
   ],
   reveal: {
     title: 'How the brain does it: the sleep switch',
-    text: 'Sleep-promoting cells of the ventrolateral preoptic nucleus and the arousal nuclei (locus coeruleus for noradrenaline, raphe for serotonin, tuberomammillary nucleus for histamine) inhibit each other, so the brain sits in waking or in sleep and crosses between them quickly: Saper called it a flip-flop. The orexin cells of the lateral hypothalamus lean on the arousal side and keep waking stable, and the VLPO quietens them in turn, so sleep is still possible. People who lose those few thousand orexin cells have narcolepsy, and dogs with a broken orexin receptor gene showed why in 1999. Here each nucleus is one tile; in the brain each is a few tens of thousands of cells with its own transmitter.',
+    text: 'Sleep-promoting cells of the ventrolateral preoptic nucleus and the arousal nuclei (locus coeruleus for noradrenaline, raphe for serotonin, tuberomammillary nucleus for histamine) inhibit each other, so the brain sits in waking or in sleep and crosses between them quickly: Saper called it a flip-flop. The orexin cells of the lateral hypothalamus lean on the arousal side and keep waking stable, and the VLPO quietens them in turn, so sleep is still possible. People who lose those few tens of thousands of orexin cells have narcolepsy, and dogs with a broken orexin receptor gene showed why in 1999. Here each nucleus is one tile; in the brain each is a few tens of thousands of cells with its own transmitter.',
   },
   unlocks: ['vlpo', 'lc', 'orexin', 'alpha1', 'alpha2', 'ox'],
   notebook: [
@@ -139,11 +139,18 @@ const switchHolds = {
         { answer: 'a second', options: ['a second', 'a millisecond', 'a minute'] },
         { answer: 'ten milliseconds', options: ['ten milliseconds', 'ten seconds', 'ten minutes'] },
       ],
-      card: { q: 'How fast is a metabotropic (G-protein) receptor compared with an ionotropic one?', a: 'Hundreds of ms to seconds, against ~1-10 ms: it is a second messenger, not a channel' } },
+      card: { q: 'How fast is a metabotropic (G-protein) receptor compared with an ionotropic one?', a: 'Hundreds of ms to seconds, against ~1-10 ms: it works through a G protein, not by being a channel itself' } },
     { id: '6-1-d',
       text: 'Noradrenaline for the brain comes from the {0}.',
       blanks: [{ answer: 'locus coeruleus', options: ['locus coeruleus', 'raphe nuclei', 'substantia nigra'] }],
       card: { q: 'Where do the brain\'s noradrenaline cells live, and how many are there?', a: 'Locus coeruleus, in the pons: about 30,000 cells projecting almost brain-wide' } },
+    { id: '6-1-e', told: true,
+      text: 'The orexin cells sit in the {0}, and there are only a few {1} of them.',
+      blanks: [
+        { answer: 'hypothalamus', options: ['hypothalamus', 'pons', 'thalamus'] },
+        { answer: 'tens of thousands', options: ['tens of thousands', 'hundred', 'million'] },
+      ],
+      card: { q: 'Where do the orexin cells live?', a: 'The lateral hypothalamus: a few tens of thousands of cells, lost in narcolepsy' } },
   ],
   experiment: {
     id: '6-1-x',
@@ -155,8 +162,8 @@ const switchHolds = {
       return [{ label: 'switches', value: `${m.flips(r, ports.lc, ports.vlpo, 0, NOISY, { bin: 500, margin: 1 })} in 30 s` },
         { label: 'arousal (LC)', value: `${r1(m.hz(r, ports.lc))} Hz mean` }];
     },
-    after: 'Without orexin both states still exist, but nothing keeps the switch on one side: it falls over at the slightest push, in both directions. That is narcolepsy, which is why it brings sudden sleep by day and broken sleep by night.',
-    card: { q: 'Why does losing orexin cells cause sudden sleep by day and broken sleep at night?', a: 'The sleep/wake flip-flop loses its stabiliser, so it flips at random in both directions' },
+    after: 'Without orexin both states still exist, but nothing holds the switch on one side, so a small push tips it either way. Losing those cells is what happens in type 1 narcolepsy, and it leaves both states unstable: sudden sleep by day and broken sleep by night.',
+    card: { q: 'Why does losing orexin cells cause sudden sleep by day and broken sleep at night?', a: 'The sleep/wake switch loses its stabiliser, so both waking and sleep become easy to tip over' },
     label: 'orexin cells lost',
   },
   reference: sleepBuild(SLEEP_ARMS()),
@@ -181,10 +188,13 @@ const switchHolds = {
 //   no drug              nothing released        dopamine 0.15   'jammed'
 //   levodopa             one channel, ~10 Hz     dopamine 0.45   pass (reference)
 //   levodopa + MAO-B     one channel, ~15 Hz     dopamine 0.81   pass
-//   levodopa + D2 block  one channel, ~8 Hz                      pass (a little worse)
+//   levodopa + D2 block  one channel, ~8 Hz                      'd2-blocked'
 //   MAO-B alone          nothing                 dopamine 0.27   'jammed'
 //   D2 antagonist        nothing                 dopamine 0.15   'jammed'
 //   releaser             two channels (10, 15)   dopamine 3.3    'two-released'
+//   releaser + D2 block  selection looks right   dopamine 3.3    'too-much'
+// (the last one is why the checks carry a dopamine ceiling: flooding the
+// striatum and then blocking one of the two pathways is not a treatment)
 // Not in the palette: the D2 agonist alone does not rescue this circuit in the
 // rate engine (D1 cells still lack dopamine), unlike in the clinic.
 
@@ -207,8 +217,35 @@ const healthy = { nodes: bg6Tiles(), edges: bgEdges(true), drugs: [] };
 
 const dopamineReadout = (r, m) => {
   const da = m.modMean(r, 'da', ...BIDS_WINDOW);
-  return [{ label: 'dopamine', value: `${pct(da)} of normal`, ok: true }];
+  return [{ label: 'dopamine', value: `${pct(da)} of normal`, ok: da <= DA_MAX }];
 };
+
+// Selection can also be restored by flooding the striatum and then blocking D2,
+// which is not a treatment: the ceiling says so in the circuit's own terms.
+// And supplying dopamine while blocking D2 leaves the indirect pathway unable
+// to feel it: the winning channel's D2 cells stay as loud as its D1 cells.
+const DA_MAX = 2;
+const D2_READ_MAX = 0.68;
+const withDaCeiling = (tests, specs) => tests.map((t, i) => ({
+  ...t,
+  check: (r, ctx) => {
+    const v = t.check(r, ctx) || {};
+    if (!v.pass) return v;
+    const da = ctx.m.modMean(r, 'da', ...BIDS_WINDOW);
+    if (da > DA_MAX) return { pass: false, readouts: v.readouts, fail: { id: 'too-much', text: `Selection looks right here, but dopamine in the striatum is ${pct(da)} of normal. You have flooded it and then taken the flood off one of the two pathways. In the clinic that is how dyskinesia arises, and the striatum can no longer report how strong a bid was: the message is the dopamine level, not the receptor you left open.` } };
+    const w = specs?.[i]?.[2] ?? -1;
+    if (w < 0) return v;
+    const direct = ctx.m.unitHz(r, ctx.ports.d1 || 'd1', ...BIDS_WINDOW)[w] || 0;
+    const indirect = ctx.m.unitHz(r, ctx.ports.d2 || 'd2', ...BIDS_WINDOW)[w] || 0;
+    const ratio = direct > 1 ? indirect / direct : 0;
+    if (ratio <= D2_READ_MAX) return v;
+    return {
+      pass: false,
+      readouts: [...(v.readouts || []), { label: 'winning channel, indirect pathway', value: `${pct(ratio)} of its direct pathway`, ok: false }],
+      fail: { id: 'd2-blocked', text: `The bid does get through, but only the direct pathway is reading the dopamine you supplied: on the winning channel the indirect cells are still at ${pct(ratio)} of the direct ones, where dopamine should have quietened them to about three fifths. You are treating with one hand and blocking with the other. A D2 blocker makes parkinsonism worse, which is exactly the trouble antipsychotics cause.` },
+    };
+  },
+}));
 
 const notEnough = {
   id: '6-2',
@@ -226,7 +263,7 @@ const notEnough = {
   },
   rules: [],
   start: sick,
-  tests: bgTests(dopamineReadout, BG_TESTS_6),
+  tests: withDaCeiling(bgTests(dopamineReadout, BG_TESTS_6), BG_TESTS_6),
   view: null,
   hints: [
     'The wiring is fine. What is missing is dopamine. Which drugs leave the striatum with more of it?',
@@ -234,27 +271,27 @@ const notEnough = {
   ],
   reveal: {
     title: 'How the clinic does it: levodopa',
-    text: 'In Parkinson\'s disease the dopamine cells of the substantia nigra die, and movement becomes hard to start once most of them are gone. Levodopa, the precursor of dopamine, lets the surviving cells make and release more; MAO-B inhibitors such as selegiline slow its breakdown. Too much dopamine has the opposite problem: unwanted movements get through. Arvid Carlsson showed in 1957 that levodopa woke up animals whose dopamine had been drained, and shared a Nobel Prize for it in 2000.',
+    text: 'In Parkinson\'s disease the dopamine cells of the substantia nigra die, and movement becomes slow and hard to start once a large part of them and of their striatal endings are gone. Levodopa is the molecule dopamine is made from: given as a drug it supplies the material, in surviving dopamine terminals and in serotonin terminals too. MAO-B inhibitors such as selegiline slow the breakdown of dopamine, a modest help on their own. Too much dopamine has the opposite problem: unwanted movements get through. Arvid Carlsson showed in 1957 that levodopa woke up animals whose dopamine had been drained, and shared a Nobel Prize for it in 2000.',
   },
   unlocks: ['levodopa', 'maob', 'd2block', 'amphetamine'],
   notebook: [
     { id: '6-2-a',
       text: 'With most dopamine cells lost, the basal ganglia let {0} action through.',
       blanks: [{ answer: 'no', options: ['no', 'every', 'the strongest'] }],
-      card: { q: 'Why is it hard to start a movement in Parkinson\'s disease?', a: 'With little dopamine the direct route is too weak to lift the output\'s hold, so no action is released' } },
+      card: { q: 'Why is it hard to start a movement in Parkinson\'s disease?', a: 'With little dopamine the direct route is too weak to lift the output\'s hold, so here no bid is released at all' } },
     { id: '6-2-b',
       text: 'Levodopa helps because it is a {0} of dopamine.',
       blanks: [{ answer: 'precursor', options: ['precursor', 'blocker', 'breakdown product'] }],
-      card: { q: 'How does levodopa treat Parkinson\'s disease?', a: 'It is the precursor of dopamine: the surviving cells make and release more per spike' } },
+      card: { q: 'How does levodopa treat Parkinson\'s disease?', a: 'It is the molecule dopamine is made from: it gives the surviving terminals the material to release more' } },
     { id: '6-2-c',
       text: 'Slowing the breakdown of dopamine alone helps only {0}, because so little is released.',
       blanks: [{ answer: 'a little', options: ['a little', 'a lot'] }],
-      card: { q: 'Why is an MAO-B inhibitor weak on its own in advanced Parkinson\'s disease?', a: 'It only makes released dopamine last longer, and the few surviving cells release little' } },
+      card: { q: 'Why is an MAO-B inhibitor weak on its own in advanced Parkinson\'s disease?', a: 'It only slows the breakdown of what is released, and the few surviving cells release little' } },
     { id: '6-2-d',
       text: 'A dopamine releaser gives too much, and {0} action gets through.',
       blanks: [{ answer: 'more than one', options: ['more than one', 'no'] }],
-      card: { q: 'What goes wrong in the basal ganglia with too much dopamine?', a: 'Weaker bids are released too: unwanted movements (dyskinesia)' } },
-    { id: '6-2-e',
+      card: { q: 'What goes wrong in the basal ganglia with too much dopamine?', a: 'Weaker bids get through as well. In patients the unwanted movements of levodopa treatment involve changes in dopamine release and in the circuits answering it' } },
+    { id: '6-2-e', told: true,
       text: 'The dopamine cells for the dorsal striatum sit in the {0}.',
       blanks: [{ answer: 'substantia nigra', options: ['substantia nigra', 'raphe nuclei', 'locus coeruleus'] }],
       card: { q: 'Where do the brain\'s dopamine cells live, and where do they project?', a: 'Midbrain: substantia nigra compacta to the dorsal striatum, VTA to accumbens and cortex' } },
@@ -269,7 +306,7 @@ const notEnough = {
       return [{ label: 'thalamus', value: `${m.unitHz(r, ports.thal, ...BIDS_WINDOW).map((v) => Math.round(v)).join(' / ')} Hz` },
         { label: 'dopamine', value: `${pct(m.modMean(r, 'da', ...BIDS_WINDOW))} of normal` }];
     },
-    after: 'With its dopamine the same circuit separates bids that differ by only a quarter: the winner comes through at about 15 Hz and the losers stay under 1 Hz. Dopamine is not the signal to move; it sets how readily the striatum answers cortex at all.',
+    after: 'With its dopamine the same circuit separates bids that differ by only a quarter: the winner comes through at about 15 Hz and the losers stay under 1 Hz. In this model dopamine is not itself the signal to move; it sets how readily the striatum answers cortex at all. Real dopamine cells do more than that, and can signal movement initiation themselves.',
     card: { q: 'What does dopamine do to the striatum\'s response to cortex?', a: 'It sets the gain: D1 cells respond more, D2 cells less, so bids separate instead of jamming' },
     label: 'dopamine cells intact',
   },
@@ -297,12 +334,12 @@ const notEnough = {
 //   H1 antagonist               peak 136   healthy 11.8   'storm' (no target)
 
 const STORM_TILES = [
-  tile('in1', 'input', 55, 120, 'input to the focus', { sealed: 'in' }),
-  tile('ctxA', 'ctxE', 230, 70, 'the focus', { sealed: true }),
-  tile('pvA', 'ctxI', 230, 210, 'its inhibitory cells', { sealed: true }),
-  tile('in2', 'input', 400, 300, 'ordinary input', { sealed: 'in' }),
-  tile('ctxB', 'ctxE', 600, 70, 'cortex nearby', { sealed: true }),
-  tile('pvB', 'ctxI', 600, 210, 'its inhibitory cells', { sealed: true }),
+  tile('in1', 'input', 55, 165, 'input to the focus', { sealed: 'in' }),
+  tile('ctxA', 'ctxE', 230, 65, 'the focus', { sealed: true }),
+  tile('pvA', 'ctxI', 305, 215, 'its inhibitory cells', { sealed: true }),
+  tile('in2', 'input', 430, 300, 'ordinary input', { sealed: 'in' }),
+  tile('ctxB', 'ctxE', 610, 65, 'cortex nearby', { sealed: true }),
+  tile('pvB', 'ctxI', 685, 215, 'its inhibitory cells', { sealed: true }),
   tile('bf', 'bf', 90, 300, 'basal forebrain (ACh)', { sealed: true }),
 ];
 const stormBuild = (drugs = [], gA = 1) => ({
@@ -330,13 +367,15 @@ const stormCheck = (r, { m, ports }) => {
 };
 
 const sedationCheck = (r, { m, ports }) => {
-  const b = m.hz(r, ports.ctxB, 700, 1200);
+  const b = m.hz(r, ports.ctxB, 700, 1200), pv = m.hz(r, ports.pvB, 700, 1200);
   const ok = b >= 8;
   return {
     pass: ok,
     readouts: [
       { label: 'input', value: '12 Hz', ok: true },
       { label: 'cortex nearby', value: `${r1(b)} Hz`, ok },
+      { label: 'untreated, it answers at', value: '11.8 Hz', ok: true },
+      { label: 'its inhibitory cells', value: `${r1(pv)} Hz, against 27.7 Hz untreated`, ok: true },
     ],
     fail: ok ? null : { id: 'sedated', text: `Healthy cortex answers at only ${r1(b)} Hz to an ordinary input, against about 12 Hz untreated. Your drug reached the whole brain and damped all of it: that is sedation.` },
   };
@@ -354,6 +393,7 @@ const storm = {
     channels: [],
     stp: false, rules: [], delays: [],
     drugs: ['benzo', 'nablock', 'achei', 'antihist'],
+    doses: [0.3, 1, 3],
     max: { cells: 0, edges: 0 },
   },
   rules: [],
@@ -365,11 +405,11 @@ const storm = {
   view: null,
   hints: [
     'Two of these drugs damp the cortex. One damps it whatever it is doing; the other damps it in proportion to how fast it is firing.',
-    'Sodium channels spend time inactivated after each spike, and a cell firing at 100 Hz keeps them inactivated far more of the time than one firing at 10 Hz. A drug that binds only that state therefore acts mostly on the storm. This is use-dependence.',
+    'Sodium channels spend time inactivated after each spike, and a cell firing at 100 Hz keeps them inactivated far more of the time than one firing at 10 Hz. A drug that prefers that state therefore builds up its block mostly in the storm. This is use-dependence.',
   ],
   reveal: {
     title: 'How the clinic does it: use-dependence',
-    text: 'Most focal epilepsy begins in a patch of cortex that has lost part of its inhibition, usually after injury, stroke or a developmental fault. Benzodiazepines, which make every GABA-A synapse in the brain work better, stop a seizure quickly and are what is given for one that will not stop, but they sedate. Drugs like carbamazepine, phenytoin and lamotrigine bind sodium channels in the inactivated state, which fast firing produces far more often, so they cut the discharge and leave ordinary firing nearly untouched. Merritt and Putnam found phenytoin in 1938 by screening compounds in cats for exactly that: anticonvulsant action without sedation.',
+    text: 'A focal seizure begins in a network in one part of the brain; a local loss of inhibition, as here, is one of the many ways such a network becomes prone to seizures. Benzodiazepines, which make GABA more effective at GABA-A receptors throughout the brain, stop a seizure quickly and are what is given for one that will not stop, but they sedate. Carbamazepine, phenytoin and lamotrigine bind inactivated sodium channels much more readily than resting ones, and fast firing leaves channels inactivated far more of the time, so the block builds up in the discharge and barely touches ordinary firing. Watch the inhibitory cells of the healthy patch while it does: they are the fastest cells there, so they feel the drug first, which is one reason drugs of this kind can make some kinds of seizure worse. Merritt and Putnam found phenytoin\'s anticonvulsant action in cats in 1936 and reported its clinical success in 1938, looking for exactly that: an anticonvulsant that did not sedate.',
   },
   unlocks: ['ctxE', 'ctxI', 'benzo', 'nablock', 'achei'],
   notebook: [
@@ -380,15 +420,22 @@ const storm = {
     { id: '6-3-b',
       text: 'A positive allosteric modulator makes the transmitter\'s own effect bigger, so where there is no transmitter it does {0}.',
       blanks: [{ answer: 'nothing', options: ['nothing', 'the same', 'the opposite'] }],
-      card: { q: 'What does a positive allosteric modulator do, and why is one safer than a direct agonist?', a: 'It amplifies the transmitter where it is already acting; with no transmitter it does nothing' } },
+      card: { q: 'How does a benzodiazepine strengthen GABA-A inhibition?', a: 'It binds at a site of its own and makes GABA\'s effect bigger; at ordinary doses it needs GABA to open the channel' } },
     { id: '6-3-c',
       text: 'The drug reaches every GABA-A synapse in the brain, which is why it also makes the patient {0}.',
       blanks: [{ answer: 'sleepy', options: ['sleepy', 'alert', 'nothing at all'] }],
-      card: { q: 'Why do benzodiazepines sedate when used as anticonvulsants?', a: 'They strengthen GABA-A inhibition everywhere, not only in the focus' } },
+      card: { q: 'Why do benzodiazepines sedate when used as anticonvulsants?', a: 'GABA-A receptors are widespread, so the drug strengthens inhibition well beyond the focus' } },
     { id: '6-3-d',
       text: 'A cholinesterase inhibitor leaves more acetylcholine about, which makes cortex {0} excitable.',
       blanks: [{ answer: 'more', options: ['more', 'less'] }],
-      card: { q: 'Which familiar drugs can lower the seizure threshold?', a: 'Cholinesterase inhibitors and other excitability-raising drugs; they are used with care in epilepsy' } },
+      card: { q: 'What does a cholinesterase inhibitor do to cortex in this model?', a: 'It leaves more acetylcholine about, which raises cortical excitability and makes the discharge worse' } },
+    { id: '6-3-e', told: true,
+      text: 'The acetylcholine that reaches the cortex comes from the {0}, and the cells that supply the thalamus sit in the {1}.',
+      blanks: [
+        { answer: 'basal forebrain', options: ['basal forebrain', 'locus coeruleus', 'raphe nuclei'] },
+        { answer: 'brainstem', options: ['brainstem', 'striatum', 'cerebellum'] },
+      ],
+      card: { q: 'Where does the brain\'s acetylcholine come from?', a: 'The basal forebrain (nucleus basalis) for the cortex and the brainstem for the thalamus; striatal interneurons supply the striatum itself' } },
   ],
   experiment: {
     id: '6-3-x',
@@ -399,8 +446,8 @@ const storm = {
     readout(r, { m, ports }) {
       return [{ label: 'the focus, at its worst', value: `${Math.round(m.peakHz(r, ports.ctxA, 0, 3000))} Hz` }];
     },
-    after: 'The fault is a few millimetres of cortex with too little inhibition, and the repair that would fix it exactly is local. A drug cannot be local: it goes everywhere the target is, and the art of the clinic is choosing a target that is busiest where the disease is.',
-    card: { q: 'Why can a drug never be as precise as fixing the circuit?', a: 'It acts everywhere its target exists; selectivity has to come from state or rate, not place' },
+    after: 'The fault is a few millimetres of cortex with too little inhibition, and the repair that would fix it exactly is local. A drug carried in the blood is not: it reaches the same target in every patch of cortex, if not quite equally, and the art of the clinic is choosing a target that is busiest where the disease is.',
+    card: { q: 'Why can a drug never be as precise as fixing the circuit?', a: 'The blood carries it to its target wherever that target is; selectivity has to come from state or rate, not place' },
     label: 'inhibition restored',
   },
   reference: stormBuild(['nablock']),
@@ -445,12 +492,18 @@ const toleranceCheck = (r, { m, ports }) => {
   const rose = first > 1.8 * base, tol = late < base + 0.5 * (first - base);
   const dip = off < 0.7 * base, back = Math.abs(later - base) < 0.3 * base;
   const quiet = base < 1;
+  const b = (a, z) => (ports.brake ? hzD(r, m, ports.brake, a, z) : null);
+  const brake = (label, a, z) => (ports.brake ? [{ label, value: `${r1(b(a, z))} Hz`, ok: true }] : []);
   const readouts = [
-    { label: 'before the drug', value: `${r1(base)} Hz`, ok: !quiet },
+    { label: 'dopamine cells, before the drug', value: `${r1(base)} Hz`, ok: !quiet },
     { label: 'the first days on it', value: `${r1(first)} Hz`, ok: rose },
     { label: 'after a fortnight on it', value: `${r1(late)} Hz`, ok: tol },
     { label: 'the day after stopping', value: `${r1(off)} Hz`, ok: dip },
     { label: 'a fortnight after that', value: `${r1(later)} Hz`, ok: back },
+    ...brake('the brake cells, before the drug', 0, 2),
+    ...brake('the brake, first days on it', 2, 2.6),
+    ...brake('the brake, after a fortnight', 14, 16),
+    ...brake('the brake, the day after stopping', 16, 17),
   ];
   let fail = null;
   if (!rose) fail = { id: 'no-effect', text: `The drug did nothing at all: ${r1(first)} Hz against ${r1(base)} Hz before it. It can only act where its receptor is, and the cells you used do not carry one.` };
@@ -479,7 +532,7 @@ const adaptation = {
   title: 'The dose that stops working',
   engine: 'rate',
   client: 'Midbrain, pain medicine',
-  job: 'A μ-opioid agonist raises the firing of these dopamine cells, though the dopamine cells carry no μ receptors themselves. Build the brake it really acts on, and leave the dopamine cells ticking over at their normal resting rate of a few Hz. Then watch what a fortnight of treatment does, and what stopping does.',
+  job: 'A μ-opioid agonist raises the firing of these dopamine cells, though here the dopamine cells carry no μ receptors of their own. Build the brake it really acts on, and leave the dopamine cells ticking over at their normal resting rate of a few Hz. Then watch what a fortnight of treatment does, and what stopping does.',
   palette: {
     cells: ['vtagaba', 'ctxI'],
     receptors: ['gabaa'],
@@ -501,7 +554,7 @@ const adaptation = {
   ],
   reveal: {
     title: 'How the brain does it: adaptation',
-    text: 'μ-opioid receptors sit on the GABA cells of the ventral tegmental area and the periaqueductal grey, and on spinal and brainstem pain pathways; their natural ligands are the endorphins and enkephalins. Quietening a GABA cell lets whatever it was holding down fire more, which is how opioids raise dopamine cell firing without touching a dopamine cell: Johnson and North showed it in slices in 1992. Every receptor that is occupied for days turns its own signalling down, and that adaptation is the whole of tolerance and withdrawal: the same change, seen once while the drug is there and once when it is gone. It is why a blocker given to someone who has adapted brings on withdrawal within minutes, and why the clinic reduces such drugs slowly rather than stopping them.',
+    text: 'μ-opioid receptors sit on the GABA cells of the ventral tegmental area and the periaqueductal grey, and on spinal and brainstem pain pathways; their natural ligands are the endorphins and enkephalins. Quietening a GABA cell lets whatever it was holding down fire more, which is how opioids raise dopamine cell firing without exciting a dopamine cell directly: Johnson and North showed it in slices in 1992 (some dopamine cells answer opioids themselves as well; here they do not). Keep a receptor occupied for days and two things happen: it answers less, and the cell builds up signalling of its own that pulls the other way. Both blunt the drug, which is tolerance; the opposing pull is what is left when the drug goes, which is withdrawal. In this model they are one slow term that grows against the drug and takes days to fade: one adaptation, seen once while the drug is there and once after it has gone. It is why a blocker given to someone who has adapted brings on withdrawal within minutes, and why the clinic reduces such drugs slowly rather than stopping them.',
   },
   unlocks: ['vtagaba', 'mu', 'morphine', 'naloxone'],
   notebook: [
@@ -510,21 +563,21 @@ const adaptation = {
       blanks: [{ answer: 'inhibiting', options: ['inhibiting', 'exciting', 'replacing'] }],
       card: { q: 'How does a μ-opioid agonist raise dopamine cell firing?', a: 'By inhibiting the GABA cells that hold them down: disinhibition, not direct excitation' } },
     { id: '6-4-b',
-      text: 'Tolerance and withdrawal are {0} adaptation, seen while the drug is there and after it has gone.',
+      text: 'Tolerance and withdrawal are {0} opposing adaptation, seen while the drug is there and after it has gone.',
       blanks: [{ answer: 'one', options: ['one', 'two unrelated'] }],
-      card: { q: 'What is the relation between tolerance and withdrawal?', a: 'One adaptation seen twice: signalling turned down shows as a fading effect, then as a rebound past baseline' } },
+      card: { q: 'What is the relation between tolerance and withdrawal?', a: 'One adaptation seen twice: the cells build a pull against the drug, which fades its effect and then, uncovered, overshoots' } },
     { id: '6-4-c',
       text: 'Blocking the receptor in a system that has adapted to the drug brings the rebound on {0}.',
       blanks: [{ answer: 'at once', options: ['at once', 'after a fortnight', 'never'] }],
-      card: { q: 'Why does an antagonist cause withdrawal in someone adapted to an agonist?', a: 'It strips the drug\'s effect in minutes and leaves the slow adaptation uncovered: precipitated withdrawal' } },
+      card: { q: 'Why does an antagonist cause withdrawal in someone adapted to an agonist?', a: 'It strips the drug\'s effect in minutes and leaves the slow opposing adaptation uncovered: precipitated withdrawal' } },
     { id: '6-4-d',
       text: 'The same blocker, given where there is no drug and no adaptation, does {0}.',
       blanks: [{ answer: 'almost nothing', options: ['almost nothing', 'the same thing'] }],
       card: { q: 'What does a receptor antagonist do when its receptor is not being stimulated?', a: 'Very little: an antagonist can only remove what an agonist is doing' } },
     { id: '6-4-e',
-      text: 'The adaptation takes about {0} to build and about as long to undo.',
+      text: 'In this model the adaptation takes about {0} to build and about as long to undo.',
       blanks: [{ answer: 'a week', options: ['a week', 'a minute', 'a year'] }],
-      card: { q: 'How fast is receptor adaptation, against the receptor\'s own signalling?', a: 'Signalling in seconds; the adaptation in days to a couple of weeks, either way' } },
+      card: { q: 'How fast is receptor adaptation, against the receptor\'s own signalling?', a: 'Signalling in seconds; the adaptation here in days to a couple of weeks, either way. Real receptors can desensitise within minutes, and slower changes build and fade at their own rates' } },
   ],
   experiment: {
     id: '6-4-x',
@@ -538,8 +591,8 @@ const adaptation = {
         { label: 'brake, after a fortnight', value: `${r1(hzD(r, m, ports.brake, 14, 16))} Hz` },
         { label: 'brake, the day after stopping', value: `${r1(hzD(r, m, ports.brake, 16, 17))} Hz` }];
     },
-    after: 'The drug is still there on day 14, at the same dose, and the cells it is supposed to be inhibiting are firing almost as fast as before it started. Nothing about the drug changed; the receptor turned its own signalling down. Take the drug away and that turned-down signalling is all that is left, so the same cells overshoot to nearly twice their old rate for days.',
-    card: { q: 'Where does tolerance happen?', a: 'In the receptor and its signalling, not in the drug: the same dose arrives and does less' },
+    after: 'The drug is still there on day 14, at the same dose, and the cells it is supposed to be inhibiting are firing almost as fast as before it started. Nothing about the drug changed: these cells have built up a drive of their own against it, which cancels most of what it does. Take the drug away and that drive is left with nothing to oppose, so the same cells overshoot to nearly twice their old rate for days.',
+    card: { q: 'Where does tolerance happen?', a: 'In the cells, not in the drug: the same dose arrives, the receptor answers less and the cell builds a pull against it' },
     label: 'the brake cells',
   },
   reference: opiBuild('vtagaba'),
@@ -560,20 +613,21 @@ const adaptation = {
 // 0.9, tauSlow 7 days) desensitises the autoreceptor.
 // Tuned (serotonin level, 1 = normal; raphe Hz; hippocampal Hz; drug-free
 // days 3-7, then the first day on it, then weeks 5-6):
-//   5-HT1A autoreceptor 3   level 0.37 0.65 1.13   raphe 0.73 0.33 0.56   (reference)
-//   5-HT1A autoreceptor 2   level 0.56 1.38 2.06   raphe 1.12 0.68 1.03
+//   5-HT1A autoreceptor 2   level 0.56 1.38 2.06   raphe 1.12 0.68 1.03   (reference)
+//   5-HT1A autoreceptor 3   level 0.37 0.65 1.13   raphe 0.73 0.33 0.56   'too-tight'
 //   5-HT1A autoreceptor 1   level 0.74 2.37 2.86   raphe 1.48 1.17 1.43   too weak
 //   5-HT2A self-projection  level 2.67 12.4 11.7   raphe 5.33 6.32 5.86   runs away
 //   no autoreceptor         level 1.00 3.98 4.00   raphe 2.00 2.00 2.00
-// The hippocampal cells (reference) go 7.34 -> 6.10 -> 5.03 Hz: the change at
-// six weeks is 1.9 times the change on the first day.
+// The hippocampal cells (reference) go 6.4 -> 4.4 -> 3.8 Hz: the change at six
+// weeks is 1.3 times the change on the first day. The drug-free check (level at
+// least half of normal, firing at least 1 Hz) is what rules strength 3 out.
 
 const SSRI_TILES = [
   tile('in', 'input', 70, 300, 'input to the hippocampus', { sealed: 'in' }),
   tile('raphe', 'raphe', 230, 130, 'raphe (serotonin cells)'),
   tile('ca1', 'ca1', 610, 150, 'hippocampal cells', { sealed: true }),
 ];
-const ssriBuild = (auto, as = 3) => ({
+const ssriBuild = (auto, as = 2) => ({
   nodes: SSRI_TILES,
   edges: [...fix([syn('in', 'ca1', 'ampa', 1), syn('raphe', 'ca1', '5ht1a', 2)]),
     ...(auto ? [syn('raphe', 'raphe', auto, as)] : [])],
@@ -587,17 +641,19 @@ const autoCheck = (r, { m, ports }) => {
   const L = (w) => m.levelDays(r, ports.raphe, ...SSRI_WINDOWS[w]);
   const before = R('before'), day1 = R('day1'), weeks = R('weeks');
   const fell = day1 < 0.7 * before, recovered = weeks > 1.25 * day1, climbed = L('weeks') > 1.25 * L('day1');
-  const ok = fell && recovered && climbed;
+  const tight = L('before') < 0.5 || before < 1;
+  const ok = fell && recovered && climbed && !tight;
   const readouts = [
-    { label: 'serotonin, drug-free', value: `${pct(L('before'))} of normal`, ok: true },
-    { label: 'firing, drug-free', value: `${r1(before)} Hz`, ok: true },
+    { label: 'serotonin, drug-free', value: `${pct(L('before'))} of normal`, ok: !tight },
+    { label: 'firing, drug-free', value: `${r1(before)} Hz`, ok: !tight },
     { label: 'serotonin, first day on it', value: `${pct(L('day1'))}`, ok: true },
     { label: 'firing, first day on it', value: `${r1(day1)} Hz`, ok: fell },
     { label: 'serotonin, weeks 5-6', value: `${pct(L('weeks'))}`, ok: climbed },
     { label: 'firing, weeks 5-6', value: `${r1(weeks)} Hz`, ok: recovered },
   ];
   let fail = null;
-  if (day1 > before) fail = { id: 'self-excites', text: `The drug raised the serotonin level and the cells answered by firing faster still (${r1(before)} to ${r1(day1)} Hz), which runs away. A cell that listens to its own transmitter has to be slowed by it, not spurred on.` };
+  if (tight) fail = { id: 'too-tight', text: `Before any drug at all, these cells idle at ${r1(before)} Hz and the serotonin they release is ${pct(L('before'))} of normal. Negative feedback this tight strangles the system it is meant to steady; in the brainstem these cells tick along at 1 to 2 Hz with their autoreceptors in place. Use a lighter touch.` };
+  else if (day1 > before) fail = { id: 'self-excites', text: `The drug raised the serotonin level and the cells answered by firing faster still (${r1(before)} to ${r1(day1)} Hz), which runs away. A cell that listens to its own transmitter has to be slowed by it, not spurred on.` };
   else if (!fell) fail = { id: 'no-fall', text: `The serotonin level rose the first day, but the cells went on firing at ${r1(day1)} Hz against ${r1(before)} Hz before. Right idea, if you placed something: these cells feel their own serotonin, and strongly.` };
   else if (!recovered || !climbed) fail = { id: 'no-recovery', text: 'The firing fell and stayed down: nothing gave way over the weeks.' };
   return { pass: ok, readouts, fail };
@@ -647,14 +703,14 @@ const autoreceptor = {
   ],
   reveal: {
     title: 'How the brain does it: the autoreceptor',
-    text: 'The serotonin cells of the raphe nuclei, a few hundred thousand of them along the brainstem midline, carry 5-HT1A receptors on themselves: serotonin slows its own release, which is how a broadcast system keeps its level steady. A reuptake blocker therefore does two opposite things at once, and the firing drops on the first day, which Blier and de Montigny recorded in the rat in the 1980s. The autoreceptor desensitises over the following weeks and the firing comes back while the drug is still being taken. This is a well-measured slow change and the clearest case of a receptor adapting to a drug in the other direction; whether it is what sets the weeks a clinical antidepressant effect takes is still argued, and attempts to short-circuit it with a 5-HT1A blocker have not settled the question.',
+    text: 'The serotonin cells of the raphe nuclei, a few hundred thousand of them along the brainstem midline, carry 5-HT1A receptors on themselves: serotonin slows its own release, which is how a broadcast system keeps its level steady. A reuptake blocker therefore does two opposite things at once, and the firing drops in the first days, which Blier and de Montigny recorded in the rat in 1983: fewer serotonin cells active after two days of treatment, and normal firing again after a fortnight. The autoreceptor desensitises over the following weeks and the firing comes back while the drug is still being taken. This is a well-measured slow change and the clearest case of a receptor adapting to a drug in the other direction; whether it is what sets the weeks a clinical antidepressant effect takes is still argued, and attempts to short-circuit it with a 5-HT1A blocker have not settled the question.',
   },
   unlocks: ['raphe', '5ht1a', '5ht2a', 'ssri', 'ht1ablock'],
   notebook: [
     { id: '6-5-a',
-      text: 'An autoreceptor is a receptor for a cell\'s own transmitter, and it {0} the cell.',
+      text: 'An autoreceptor is a receptor for a cell\'s own transmitter; this one {0} the cell.',
       blanks: [{ answer: 'slows', options: ['slows', 'speeds up'] }],
-      card: { q: 'What is an autoreceptor for?', a: 'Negative feedback on a cell\'s own transmitter: it holds the released level steady' } },
+      card: { q: 'What is an autoreceptor for?', a: 'Negative feedback on a cell\'s own transmitter: it holds the released level steady. Not all of them inhibit - some make release easier' } },
     { id: '6-5-b',
       text: 'A reuptake blocker needs the cells to be {0}, because it only slows the clearing of what they release.',
       blanks: [{ answer: 'firing', options: ['firing', 'silent', 'adapted'] }],
@@ -662,12 +718,12 @@ const autoreceptor = {
     { id: '6-5-c',
       text: 'On the first day the drug raises the serotonin level and the cells fire {0}.',
       blanks: [{ answer: 'less', options: ['less', 'more', 'the same'] }],
-      card: { q: 'What does an SSRI do to serotonin cell firing on the first day?', a: 'It lowers it: the extra serotonin in the cleft reaches the cells\' own 5-HT1A autoreceptors' } },
+      card: { q: 'What does an SSRI do to serotonin cell firing on the first day?', a: 'It lowers it: the extra serotonin around their own cell bodies and dendrites reaches their 5-HT1A autoreceptors' } },
     { id: '6-5-d',
       text: 'Over several weeks on the drug the autoreceptor {0} and the firing comes back.',
       blanks: [{ answer: 'desensitises', options: ['desensitises', 'multiplies', 'disappears'] }],
       card: { q: 'What slow change does an SSRI make in the raphe, and over what time?', a: '5-HT1A autoreceptors desensitise over 1-3 weeks, so firing recovers while the level stays high' } },
-    { id: '6-5-e',
+    { id: '6-5-e', told: true,
       text: 'Serotonin for the whole forebrain comes from the {0}.',
       blanks: [{ answer: 'raphe nuclei', options: ['raphe nuclei', 'locus coeruleus', 'basal forebrain'] }],
       card: { q: 'Where do the brain\'s serotonin cells live?', a: 'The raphe nuclei, along the brainstem midline: a few hundred thousand cells projecting throughout the brain' } },
@@ -685,15 +741,16 @@ const autoreceptor = {
         { label: 'firing, drug-free', value: `${r1(m.hzDays(r, ports.raphe, ...SSRI_WINDOWS.before))} Hz` },
         { label: 'firing, first day on it', value: `${r1(m.hzDays(r, ports.raphe, ...SSRI_WINDOWS.day1))} Hz` }];
     },
-    after: 'With the brake held off, the level nearly trebles on the first day instead of rising by three quarters, and the firing barely dips. This is why pindolol was tried alongside antidepressants. It is not a clean experiment in a patient either: the same receptor sits on forebrain cells, and the blocker reaches those too.',
+    after: 'With the brake held off, the level reaches about 260 % of normal on the first day instead of about 140 %, and the firing dips by a fifth instead of a third. This is why pindolol was tried alongside antidepressants. It is not a clean experiment in a patient either: the same receptor sits on forebrain cells, and the blocker reaches those too.',
     card: { q: 'Why is blocking an autoreceptor not a clean way to raise a transmitter\'s effect?', a: 'The same receptor subtype usually sits on the target cells too, and a drug cannot tell them apart' },
     label: 'with a 5-HT1A blocker',
   },
   reference: ssriBuild('5ht1a'),
   wrong: [
     { name: 'no autoreceptor', build: ssriBuild(null), failId: 'no-fall' },
-    { name: 'the excitatory serotonin receptor', build: ssriBuild('5ht2a'), failId: 'self-excites' },
+    { name: 'the excitatory serotonin receptor', build: ssriBuild('5ht2a', 3), failId: 'self-excites' },
     { name: 'right idea, too weak', build: ssriBuild('5ht1a', 1), failId: 'no-fall' },
+    { name: 'the brake too tight', build: ssriBuild('5ht1a', 3), failId: 'too-tight' },
   ],
 };
 
@@ -707,10 +764,14 @@ const autoreceptor = {
 // holds waking although the adenosine is still there. Over a fortnight on it
 // the A1 receptors drift the other way (adapt 0.3, tauSlow 5 days), so when the
 // drug stops the same adenosine bites harder than it ever did: the rebound.
+// A1's adapt was raised from 0.3 to 0.9 (modulators.js) so that the fade during
+// the fortnight is visible and not a 3 % wobble: on the reference the arousal
+// cells run at 6.6 Hz a day in the first days on caffeine, 5.5 Hz in week 2 and
+// 0.0 Hz in the week after stopping, against 4.8 Hz a day drug-free.
 // Tuned (LC Hz in the morning and at the end of the day; LC Hz on days 10-15
 // while on caffeine and on days 22-24 after stopping; one day at step 0.125,
 // three weeks at a step of a day, so each point there is a day's average):
-//   A1 -> LC 3   (reference)  4.5 -> 0.0, VLPO 7.3   on 6.7  after 0.1  VLPO 5.3
+//   A1 -> LC 3   (reference)  4.5 -> 0.0, VLPO 7.2   on 5.5  after 0.0  VLPO 5.6
 //   A1 -> LC 2                6.9 -> 6.2             never sleeps
 //   A1 -> LC 1                8.1 -> 7.6             never sleeps
 //   A1 -> orexin cells 3      4.5 -> 3.4             leans on waking, never sleeps
@@ -718,12 +779,12 @@ const autoreceptor = {
 //   A1 -> cortex 3            9.2 -> 8.9             lowers its own pressure
 //   A2A -> LC 3              14.5 -> 15.4            excitatory: more awake
 //   nothing                   9.2 -> 8.9
-// On caffeine the reference ends the day at 7.0 Hz with the adenosine level at
-// 1.87 of normal: the pressure is unfelt, not gone.
+// On caffeine the reference ends the day at 6.8 Hz with the adenosine level at
+// 1.86 of the morning: the pressure is unfelt, not gone.
 
 const ADO_TILES = [
-  tile('in', 'input', 60, 60, 'the day\'s work', { sealed: 'in' }),
-  tile('ctx', 'ctxE', 230, 60, 'cortex, awake and working', { sealed: 'out' }),
+  tile('in', 'input', 55, 130, 'the day\'s work', { sealed: 'in' }),
+  tile('ctx', 'ctxE', 230, 55, 'cortex at work', { sealed: 'out' }),
   tile('ado', 'adenosine', 430, 55, 'adenosine'),
   tile('orx', 'orexin', 120, 290, 'orexin cells', { sealed: 'out' }),
   tile('lc', 'lc', 650, 170, 'locus coeruleus', { opts: { base: 4 }, sealed: 'out' }),
@@ -741,7 +802,11 @@ const ADO_SCOPE = { show: ['lc', 'vlpo', 'ado'], mode: 'rate' };
 const ADO_DAY = { days: 1, step: 0.125, duration: 1000, inputs: { in: C(5) }, init: { lc: 40, orx: 20 } };
 const ADO_WEEKS = { days: 24, step: 1, duration: 1000, inputs: { in: C(5) }, init: { lc: 40, orx: 20 }, drugs: { caffeine: [[2, 16]] } };
 
-const pressureCheck = (caffeine) => (r, { m, ports }) => {
+// The A1 projection the player is being asked for, if it is there at all: used
+// only to tell "on the wrong cells" from "on the right cells, too weak".
+const a1OnArousal = (build, lc) => (build.edges || []).find((e) => e.to === lc && e.receptor === 'a1' && !e.fixed);
+
+const pressureCheck = (caffeine) => (r, { m, ports, build }) => {
   const morning = m.hzDays(r, ports.lc, 0, 0.3);
   const night = m.hzDays(r, ports.lc, 0.85, 1);
   const vlpo = m.hzDays(r, ports.vlpo, 0.85, 1);
@@ -758,12 +823,19 @@ const pressureCheck = (caffeine) => (r, { m, ports }) => {
   let fail = null;
   if (!woke) fail = { id: 'never-wakes', text: `These cells were asleep by the morning (${r1(morning)} Hz). Sleep pressure has to build through the day, not sit on the switch from the start.` };
   else if (!caffeine && night > morning) fail = { id: 'more-awake', text: `By the end of the day the arousal cells were firing faster than in the morning (${r1(morning)} to ${r1(night)} Hz). The adenosine is reaching a receptor that excites the cell it sits on. Adenosine has two, and only one of them is inhibitory.` };
-  else if (!caffeine && !slept) fail = { id: 'no-sleep', text: `A day's work built the adenosine up to ${pct(level)} of the morning level and the switch never crossed: the arousal cells ended the day at ${r1(night)} Hz. Nothing in your circuit lets that pressure push on the side that holds waking on.` };
+  else if (!caffeine && !slept) {
+    const arm = a1OnArousal(build, ports.lc);
+    fail = arm
+      ? { id: 'too-weak', text: `The receptor is on the right cells, but a strength ${arm.strength} push is too weak to carry the switch over: a day's work built the adenosine up to ${pct(level)} of the morning level and the arousal cells still ended the day at ${r1(night)} Hz. A flip-flop holds itself in place, so the push has to be strong enough to break it.` }
+      : { id: 'no-sleep', text: `A day's work built the adenosine up to ${pct(level)} of the morning level and the switch never crossed: the arousal cells ended the day at ${r1(night)} Hz. Nothing in your circuit lets that pressure push on the side that holds waking on.` };
+  }
   else if (caffeine && night <= 2) fail = { id: 'caffeine-no-grip', text: 'The circuit fell asleep even with the adenosine receptors blocked, so whatever puts it to sleep here is not adenosine.' };
   return { pass: ok, readouts, fail };
 };
 
 const reboundCheck = (r, { m, ports }) => {
+  const free = m.hzDays(r, ports.lc, 0, 2);
+  const early = m.hzDays(r, ports.lc, 3, 5);
   const on = m.hzDays(r, ports.lc, 10, 15);
   const off = m.hzDays(r, ports.lc, 22, 24);
   const vlpo = m.hzDays(r, ports.vlpo, 22, 24);
@@ -772,13 +844,15 @@ const reboundCheck = (r, { m, ports }) => {
   return {
     pass: ok,
     readouts: [
-      { label: 'arousal cells, week 2 on the drug', value: `${r1(on)} Hz a day`, ok: held },
-      { label: 'arousal cells, the week after stopping', value: `${r1(off)} Hz a day`, ok: rebound },
-      { label: 'sleep-on cells, the week after stopping', value: `${r1(vlpo)} Hz a day`, ok: rebound },
+      { label: 'arousal, before the drug', value: `${r1(free)} Hz (daily mean)`, ok: true },
+      { label: 'arousal, first days on it', value: `${r1(early)} Hz (daily mean)`, ok: held },
+      { label: 'arousal, week 2 on it', value: `${r1(on)} Hz (daily mean)`, ok: held },
+      { label: 'arousal, after stopping', value: `${r1(off)} Hz (daily mean)`, ok: rebound },
+      { label: 'sleep-on, after stopping', value: `${r1(vlpo)} Hz (daily mean)`, ok: rebound },
     ],
     fail: ok ? null : (held
-      ? { id: 'no-rebound', text: `Stopping the drug put the circuit back where it started (${r1(on)} Hz on it, ${r1(off)} Hz after). Nothing in this circuit changed over the fortnight.` }
-      : { id: 'blocked-anyway', text: `The arousal cells were only at ${r1(on)} Hz in the second week, with the adenosine receptors blocked all the while. Fix the day first.` }),
+      ? { id: 'no-rebound', text: `In the second week on the drug the arousal cells ran at ${r1(on)} Hz a day and after stopping it ${r1(off)} Hz, which is no quieter than the drug-free circuit. For a rebound the blocked receptors have to drift the other way while the drug is on, so that the same adenosine bites harder once it goes.` }
+      : { id: 'blocked-anyway', text: `The arousal cells were only at ${r1(on)} Hz a day in the second week, with the adenosine receptors blocked all the while. Fix the day first.` }),
   };
 };
 
@@ -809,7 +883,7 @@ const sleepPressure = {
   ],
   reveal: {
     title: 'How the brain does it: two clocks for sleep',
-    text: 'Sleep is timed by two things at once: the circadian clock in the suprachiasmatic nucleus, and sleep pressure, which builds with time awake and falls during sleep. Adenosine is the best-understood carrier of that pressure, accumulating in the basal forebrain and elsewhere with the brain\'s metabolic work and acting through inhibitory A1 receptors on wake-promoting cells. Caffeine is an antagonist at A1 and A2A receptors: it does not remove the pressure, it stops it being felt, which is why the tiredness arrives all at once when it wears off. Weeks of it leave more A1 receptors than before, so the same adenosine now bites harder and a missed morning coffee brings headache and sleepiness for a few days. This is the same adaptation as the opioid level, running in the other direction: block a receptor for long enough and the cell makes more of them.',
+    text: 'Sleep is timed by two things at once: the circadian clock in the suprachiasmatic nucleus, and sleep pressure, which builds with time awake and falls during sleep. Adenosine is the best-understood carrier of that pressure, accumulating in the basal forebrain and elsewhere with the brain\'s metabolic work. It can slow wake-promoting cells through inhibitory A1 receptors, which is the route this level models, and it also promotes sleep through A2A receptors, which matter at least as much for caffeine\'s waking effect in mice. Caffeine blocks both: it does not remove the pressure, it stops it being felt, which is why the tiredness arrives all at once when it wears off. Weeks of it leave the brain readier to feel adenosine than before, so the same adenosine bites harder and a missed morning coffee brings headache and sleepiness for a few days. In some animal studies repeated caffeine raises the number of A1 receptors, and that is the explanation this level models; it is the mirror of the opioid level, where the cell built an opposing drive against a drug that quietened it. Different receptors adapt differently, and by different routes.',
   },
   unlocks: ['adenosine', 'a1', 'a2a', 'caffeine', 'orxblock'],
   notebook: [
@@ -825,20 +899,20 @@ const sleepPressure = {
       blanks: [{ answer: 'antagonist', options: ['antagonist', 'agonist', 'reuptake blocker'] }],
       card: { q: 'How does caffeine work?', a: 'It blocks A1 and A2A adenosine receptors, so accumulated sleep pressure is not felt' } },
     { id: '6-6-c',
-      text: 'After a fortnight of a blocker the cell makes {0} receptors, so stopping it leaves the signal {1} than before.',
+      text: 'After a fortnight of the blocker these cells answer adenosine {0} strongly than before, so stopping the drug leaves them {1} than they ever were drug-free.',
       blanks: [
-        { answer: 'more', options: ['more', 'fewer'] },
-        { answer: 'stronger', options: ['stronger', 'weaker'] },
+        { answer: 'more', options: ['more', 'less'] },
+        { answer: 'quieter', options: ['quieter', 'busier'] },
       ],
-      card: { q: 'What does a receptor do when it is blocked for weeks, and what happens on stopping?', a: 'It upregulates; stopping leaves the natural signal acting on more receptors, so the effect rebounds past baseline' } },
+      card: { q: 'What can weeks of a receptor blocker leave behind, and what happens on stopping?', a: 'The cell can end up more sensitive to the signal that was being blocked, so stopping leaves that signal acting harder than before; in some animal studies repeated caffeine raises the number of A1 receptors' } },
     { id: '6-6-d',
       text: 'A drug given for weeks and then stopped shows two faces of one adaptation: the effect {0} while it is taken, and the opposite appears when it {1}.',
       blanks: [
         { answer: 'fades', options: ['fades', 'grows'] },
         { answer: 'stops', options: ['stops', 'is doubled'] },
       ],
-      card: { q: 'What links tolerance and withdrawal?', a: 'One adaptation seen twice: the receptors move to oppose the drug, which blunts it, and then stands exposed when it goes' } },
-    { id: '6-6-e',
+      card: { q: 'What links tolerance and withdrawal?', a: 'Often one adaptation seen twice: the cell shifts to oppose the drug, which blunts it while it is taken, and that shift stands exposed when the drug goes' } },
+    { id: '6-6-e', told: true,
       text: 'The histamine cells that help hold waking on live in the {0}.',
       blanks: [{ answer: 'tuberomammillary nucleus', options: ['tuberomammillary nucleus', 'basal forebrain', 'raphe nuclei'] }],
       card: { q: 'Where do the brain\'s histamine cells live, and what blocks their receptors?', a: 'The tuberomammillary nucleus of the hypothalamus; older antihistamines block H1 and make people drowsy' } },
@@ -854,7 +928,7 @@ const sleepPressure = {
         { label: 'arousal cells, end of the day', value: `${r1(m.hzDays(r, ports.lc, 0.85, 1))} Hz` },
         { label: 'sleep-on cells, end of the day', value: `${r1(m.hzDays(r, ports.vlpo, 0.85, 1))} Hz` }];
     },
-    after: 'It sleeps, and from the morning. Blocking the orexin receptors takes away what was holding the arousal side up, so the switch falls over regardless of whether the pressure on it can be felt. This is how suvorexant works, and it is a different way into sleep from the older pills, which push on GABA-A instead.',
+    after: 'It sleeps anyway: the arousal cells start the morning far lower than on caffeine alone and are silent by the evening. Blocking the orexin receptors takes away what was holding the arousal side up, so the switch falls over whether or not the pressure on it can be felt. This is how suvorexant works, and it is a different way into sleep from the older pills, which push on GABA-A instead.',
     card: { q: 'How does an orexin receptor antagonist cause sleep?', a: 'It removes the orexin push that holds the arousal side of the switch on, rather than sedating the whole brain' },
     label: 'with an orexin antagonist too',
   },
@@ -864,7 +938,7 @@ const sleepPressure = {
     { name: 'A1 on the sleep-on cells', build: adoBuild(adoArm('vlpo')), failId: 'no-sleep' },
     { name: 'A1 on the cortex itself', build: adoBuild(adoArm('ctx')), failId: 'no-sleep' },
     { name: 'the excitatory adenosine receptor', build: adoBuild(adoArm('lc', 'a2a')), failId: 'more-awake' },
-    { name: 'right receptor, too weak', build: adoBuild(adoArm('lc', 'a1', 2)), failId: 'no-sleep' },
+    { name: 'right receptor, too weak', build: adoBuild(adoArm('lc', 'a1', 2)), failId: 'too-weak' },
   ],
 };
 
@@ -892,14 +966,14 @@ const sleepPressure = {
 // 4.1 Hz in the dorsal striatum.
 
 const D2_TILES = [
-  tile('drive', 'input', 60, 60, 'the overdriven input', { sealed: 'in' }),
-  tile('ctx', 'input', 60, 190, 'cortex to both striata', { sealed: 'in' }),
-  tile('vta', 'vta', 200, 60, 'VTA (mesolimbic)', { sealed: true }),
-  tile('nac', 'nac', 380, 60, 'accumbens cells', { sealed: true }),
-  tile('snc', 'snc', 200, 300, 'dopamine cells (motor)', { sealed: true }),
-  tile('dstr', 'd2msn', 380, 300, 'dorsal striatum, indirect', { sealed: true }),
-  tile('tida', 'tida', 560, 180, 'hypothalamic dopamine cells'),
-  tile('pit', 'pit', 700, 180, 'pituitary (prolactin)', { sealed: 'out' }),
+  tile('drive', 'input', 55, 130, 'the drive', { sealed: 'in' }),
+  tile('ctx', 'input', 55, 250, 'cortex', { sealed: 'in' }),
+  tile('vta', 'vta', 215, 55, 'VTA', { sealed: true }),
+  tile('nac', 'nac', 390, 55, 'accumbens', { sealed: true }),
+  tile('snc', 'snc', 215, 300, 'SNc', { sealed: true }),
+  tile('dstr', 'd2msn', 390, 300, 'dorsal striatum', { sealed: true }),
+  tile('tida', 'tida', 600, 130, 'arcuate'),
+  tile('pit', 'pit', 710, 265, 'pituitary', { sealed: 'out' }),
 ];
 const d2Build = (brake, drugs = []) => ({
   nodes: D2_TILES,
@@ -915,9 +989,17 @@ const QUIET_MAX = 7.5;
 const PROLACTIN_MAX = 6;
 const hasBrake = (build) => (build?.edges || []).some((e) => e.from === 'tida' && e.to === 'pit');
 
-const drivenCheck = (r, { m, ports }) => {
+const drivenCheck = (r, { m, ports, build }) => {
   const nac = m.hz(r, ports.nac, ...D2_WIN);
-  const ok = nac >= D2_BAND[0] && nac <= D2_BAND[1];
+  const many = (build?.drugs || []).length > 1;
+  const ok = !many && nac >= D2_BAND[0] && nac <= D2_BAND[1];
+  if (many) {
+    return {
+      pass: false,
+      readouts: [{ label: 'drugs on', value: `${build.drugs.length}`, ok: false }, { label: 'accumbens cells', value: `${r1(nac)} Hz`, ok: true }],
+      fail: { id: 'two-drugs', text: 'The job asks for one drug. (A blocker and an agonist given together do behave rather like a partial agonist, which is worth knowing; but a patient takes one tablet, and here you are looking for the single drug that does it.)' },
+    };
+  }
   return {
     pass: ok,
     readouts: [
@@ -943,7 +1025,7 @@ const quietCheck = (r, { m, ports }) => {
       { label: 'left alone, these sit at', value: '4.9 and 4.1 Hz', ok: true },
     ],
     fail: ok ? null : (high
-      ? { id: 'stiff', text: `With dopamine at its normal level, your drug drove the indirect pathway of the dorsal striatum to ${r1(dstr)} Hz against 4.1 Hz untouched. That pathway holds movement back, and held too hard it gives the stiffness and slowness of Parkinson's disease. The drug cannot tell this striatum from the one you were treating.` }
+      ? { id: 'stiff', text: `With dopamine at its normal level, your drug drove the indirect pathway of the dorsal striatum to ${r1(dstr)} Hz against 4.1 Hz untouched. That pathway holds movement back, and held too hard it gives the stiffness and slowness of Parkinson's disease. Your drug reaches this striatum as surely as the one you were treating.` }
       : { id: 'flattened', text: `Your drug pushed these cells the same way the excess dopamine does (${r1(nac)} and ${r1(dstr)} Hz). Whatever is wrong in the driven pathway, it is now wrong everywhere.` }),
   };
 };
@@ -976,6 +1058,7 @@ const manyPlaces = {
     channels: [],
     stp: false, rules: [], delays: [],
     drugs: ['d2block', 'd2partial', 'daagonist'],
+    doses: [0.3, 1, 3],
     max: { cells: 0, edges: 1 },
   },
   rules: [],
@@ -992,29 +1075,29 @@ const manyPlaces = {
   ],
   reveal: {
     title: 'How the clinic does it: the therapeutic window',
-    text: 'Every antipsychotic in use blocks D2 receptors, and how tightly it has to be held is known from PET: relief is usual once about 65 % of striatal D2 receptors are occupied, and stiffness and slowness become likely above about 80 %. That window is the whole problem, because the drug reaches every D2 receptor in the body: the dorsal striatum (parkinsonism, and after years sometimes tardive dyskinesia) and the pituitary, where lifting dopamine\'s brake raises prolactin. Aripiprazole is a partial agonist: it competes with dopamine but has some activity of its own, so it pulls the signal down where dopamine is high and leaves a floor where dopamine is normal, which is why it causes less of both. Clozapine, the most effective drug in resistant illness, binds D2 loosely and hits many other receptors, and its own risks are different again. None of this is a cure, and the dopamine excess is itself only part of the illness.',
+    text: 'Most antipsychotics in use either block D2 receptors or partially activate them; some newer drugs act through muscarinic receptors instead. For the blockers, PET gives a rough working range: benefit becomes more likely around 65 % of striatal D2 receptors occupied, and stiffness and slowness around 80 %. That window is the problem, because a drug carried in the blood reaches the same receptor in several places, if not equally: the dorsal striatum (parkinsonism, and after years sometimes tardive dyskinesia) and the pituitary, where lifting dopamine\'s brake raises prolactin. Aripiprazole is a partial agonist: it competes with dopamine but has some activity of its own, so it pulls the signal down where dopamine is high and leaves a floor where dopamine is normal, which is why it causes less of both; the occupancy figures above do not apply to it. Clozapine is the standard treatment for illness that has resisted other drugs: it binds D2 loosely, hits many other receptors, and carries distinctive risks of its own. None of this is a cure, and the dopamine excess is itself only part of the illness.',
   },
   unlocks: ['tida', 'pit', 'd2partial'],
   notebook: [
     { id: '6-7-a',
-      text: 'A drug acts everywhere its target exists, so a D2 blocker reaches the pathway being treated, the {0} and the pituitary alike.',
+      text: 'A drug carried in the blood can reach its target in every place that has it, so a D2 blocker reaches the pathway being treated, the {0} and the pituitary alike.',
       blanks: [{ answer: 'dorsal striatum', options: ['dorsal striatum', 'cerebellum', 'retina'] }],
-      card: { q: 'Why does a D2 blocker cause stiffness and raise prolactin?', a: 'The same receptor sits in the dorsal striatum and on pituitary lactotrophs; a drug cannot tell one place from another' } },
+      card: { q: 'Why does a D2 blocker cause stiffness and raise prolactin?', a: 'The same receptor sits in the dorsal striatum and on pituitary lactotrophs, and a drug in the blood reaches all of them, if not equally' } },
     { id: '6-7-b',
       text: 'Dopamine reaching the pituitary {0} the release of prolactin.',
       blanks: [{ answer: 'holds back', options: ['holds back', 'drives'] }],
       card: { q: 'What keeps prolactin release in check?', a: 'Dopamine from the arcuate nucleus, acting on D2 receptors on pituitary lactotrophs: a tonic brake' } },
     { id: '6-7-c',
-      text: 'A partial agonist competes with the transmitter but only {0} activates the receptor, so it lowers the signal where the transmitter is high and leaves it nearly unchanged where it is {1}.',
+      text: 'A partial agonist competes with the transmitter but only {0} activates the receptor, so it pulls the signal down where the transmitter is high and lifts it only a little where the transmitter is {1}.',
       blanks: [
         { answer: 'weakly', options: ['weakly', 'fully'] },
         { answer: 'normal', options: ['normal', 'absent'] },
       ],
-      card: { q: 'What is a partial agonist, and why is one useful here?', a: 'It binds and activates only weakly: it caps a high signal and props up a low one, so the same dose suits places with different transmitter levels' } },
+      card: { q: 'What is a partial agonist, and why is one useful here?', a: 'It activates the receptor less fully than the transmitter does: it pulls a strong signal down and adds a little to a weak one, so one dose can suit places with different transmitter levels. How much it does depends on the cells and their dopamine supply' } },
     { id: '6-7-d',
       text: 'Too little blockade leaves the illness; too much gives stiffness. A useful drug has to stay inside a {0}.',
       blanks: [{ answer: 'window', options: ['window', 'single dose', 'receptor'] }],
-      card: { q: 'What is the therapeutic window for antipsychotics in terms of D2 occupancy?', a: 'Roughly 65-80 % of striatal D2 receptors: below it little benefit, above it parkinsonism' } },
+      card: { q: 'What is the therapeutic window for antipsychotics in terms of D2 occupancy?', a: 'For many D2 antagonists benefit becomes more likely around 65 % of striatal D2 receptors occupied and movement side effects around 80 %. Rough guides, and partial agonists differ' } },
   ],
   experiment: {
     id: '6-7-x',
@@ -1027,7 +1110,7 @@ const manyPlaces = {
         { label: 'dorsal striatum, indirect pathway', value: `${r1(m.hz(r, ports.dstr, ...D2_WIN))} Hz` },
         { label: 'prolactin release', value: `${r1(m.hz(r, ports.pit, ...D2_WIN))} Hz` }];
     },
-    after: 'A third of the dose does bring the driven pathway into its window, but the normal places are still pushed well past where they started, because there the drug has less dopamine to compete with. Lowering the dose does not separate the places; it only moves them all together. That is what a partial agonist does differently.',
+    after: 'Lowering the dose lowers the blockade everywhere at once. On this quiet day the two places where dopamine is normal are still pushed well past where they started (4.9 and 4.1 Hz untouched), because here the drug has less dopamine to compete with. The driven pathway does come back into its range at this dose, but only along with everything else: the dose moves the places together rather than separating them. Treating them differently is what a partial agonist does.',
     card: { q: 'Why does lowering the dose of a D2 blocker not remove its side effects?', a: 'It lowers occupancy everywhere at once; the places differ in their dopamine level, and a blocker leaves no floor behind' },
     label: 'full blocker, a third of the dose',
   },
@@ -1046,7 +1129,7 @@ export default {
     n: 6,
     title: 'Modulators and drugs',
     intro: 'The circuits are mostly given, and something is wrong with each. Your parts are slow modulatory projections and drugs, each of a mechanism class with a target.',
-    rule: 'Modulators are broadcast and slow. One small nucleus reaches widely, through slow receptors; drugs go everywhere too.',
+    rule: 'Modulators are broadcast and slow. One small nucleus reaches widely, through slow receptors; a drug reaches its target in every place that has it.',
   },
   levels: [switchHolds, notEnough, storm, adaptation, autoreceptor, sleepPressure, manyPlaces],
 };

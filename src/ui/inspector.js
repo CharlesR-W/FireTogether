@@ -111,7 +111,8 @@ export function synapsePopover(ctx) {
       h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '9px' } }, cancel, add));
   };
   draw();
-  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && spec.receptor) ctx.onCreate({ ...spec }); });
+  // Enter adds the synapse, except on a button: Cancel and the chips handle Enter themselves
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && spec.receptor && !e.target.closest?.('button')) ctx.onCreate({ ...spec }); });
   place(el, ctx.host, ctx.at);
   return el;
 }
@@ -179,7 +180,8 @@ export function inspector(ctx) {
   const e = build.edges.find((x) => x.id === sel.id);
   if (!e) return null;
   const from = build.nodes.find((x) => x.id === e.from), to = build.nodes.find((x) => x.id === e.to);
-  const fixedEdge = (level.start?.edges || []).some((x) => x.id === e.id);
+  // only a synapse the level marks fixed is locked; other starting synapses (4-4, 4-7) are the player's to change
+  const fixedEdge = !!e.fixed || (level.start?.edges || []).some((x) => x.id === e.id && x.fixed);
   const allowed = allowedReceptors(parts, level, from);
   if (e.receptor && !allowed.includes(e.receptor)) allowed.unshift(e.receptor);
   const set = (patch) => ctx.onEdit((b) => Object.assign(b.edges.find((x) => x.id === e.id), patch));

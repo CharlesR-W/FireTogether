@@ -27,7 +27,7 @@ export default {
   d2block: drug({
     name: 'D2 antagonist',
     blurb: 'blocks D2 receptors everywhere',
-    card: 'An antipsychotic, for example haloperidol. It blocks D2 dopamine receptors wherever they are: in the nucleus accumbens (the intended effect), in the dorsal striatum (stiffness and tremor, like Parkinson\'s), on dopamine cells\' autoreceptors and in the pituitary.',
+    card: 'An antipsychotic, for example haloperidol. It blocks D2 dopamine receptors wherever it reaches them: in the striatum, where blockade can quieten psychosis and can also bring stiffness and tremor; on dopamine cells\' own autoreceptors; and in the pituitary, where prolactin rises. For drugs of this kind PET puts the working range at roughly 65 to 80 % of striatal D2 receptors occupied, benefit becoming likely towards the bottom of it and movement side effects towards the top. Rough guides, and partial agonists behave differently.',
     where: 'every D2 receptor',
     sign: -1, transmitter: 'da',
     params: { class: 'antagonist', targets: ['d2'] },
@@ -35,7 +35,7 @@ export default {
   d2partial: drug({
     name: 'D2 partial agonist',
     blurb: 'holds D2 at a middling level',
-    card: 'An antipsychotic that is a partial agonist, for example aripiprazole. It competes with dopamine but only weakly activates the receptor, so it lowers the signal where dopamine is high and leaves it almost unchanged where dopamine is normal. That is why it causes less stiffness and less prolactin rise than a full blocker.',
+    card: 'An antipsychotic that is a partial agonist, for example aripiprazole. It competes with dopamine but activates the receptor only weakly, so it pulls a high signal down and props a low one up. How much it does depends on the cells and on how much dopamine they see: here it brings the overdriven pathway back into range and moves the places where dopamine is normal about a quarter, where a full blocker moves them two and a half times. Less stiffness and less prolactin rise than a full blocker, not none.',
     where: 'every D2 receptor',
     sign: 0, transmitter: 'da',
     params: { class: 'partial', targets: ['d2'] },
@@ -43,7 +43,7 @@ export default {
   daagonist: drug({
     name: 'Dopamine agonist',
     blurb: 'acts like dopamine at D2',
-    card: 'A drug that activates dopamine receptors itself, for example pramipexole (D2 and D3). It does not need dopamine cells to work, so it helps in Parkinson\'s disease. It acts at every D2 receptor, including those of the reward system.',
+    card: 'A drug that activates dopamine receptors itself, for example pramipexole (D2 and D3). It needs no dopamine cells to work, which is why it still helps when they are largely gone, and why it also treats restless legs and lowers prolactin. It reaches D2 and D3 receptors wherever it is carried, the limbic ones included, where it can cause impulse-control problems.',
     where: 'every D2 receptor',
     sign: +1, transmitter: 'da',
     params: { class: 'agonist', targets: ['d2'] },
@@ -51,7 +51,7 @@ export default {
   ssri: drug({
     name: 'Serotonin reuptake blocker',
     blurb: 'serotonin lingers longer',
-    card: 'An SSRI, for example fluoxetine. It blocks the transporter that pumps serotonin back into the cells that released it, so each release lasts longer. Serotonin rises within hours, but the mood effect takes weeks.',
+    card: 'An SSRI, for example fluoxetine. It blocks the transporter that pumps serotonin back into the cells that released it, so each release lasts longer. Because it works on what is released, it needs the cells to be firing. Serotonin in the forebrain rises within hours; in the rat, raphe firing recovers over one to three weeks as the 5-HT1A autoreceptor becomes less sensitive. Whether that is why the clinical effect takes weeks is still unsettled.',
     where: 'serotonin transporter',
     sign: +1, transmitter: '5ht',
     params: { class: 'reuptake', targets: ['5ht'] },
@@ -59,7 +59,7 @@ export default {
   ht1ablock: drug({
     name: '5-HT1A antagonist',
     blurb: 'blocks 5-HT1A receptors',
-    card: 'A 5-HT1A antagonist, for example pindolol (better known as a beta-blocker, and not selective). Given with an SSRI it takes the brake off the serotonin cells, which is why it was tried as a way of hurrying antidepressants along. It blocks the same receptor in the forebrain too, and the trials were mixed.',
+    card: 'A 5-HT1A antagonist; in the laboratory WAY-100635. Given with an SSRI it takes the brake off the serotonin cells, which is why pindolol - a beta-blocker that is a partial agonist at 5-HT1A, and not selective - was tried as a way of hurrying antidepressants along, with mixed results. It blocks the same receptor in the forebrain too.',
     where: 'every 5-HT1A receptor',
     sign: +1, transmitter: '5ht',
     params: { class: 'antagonist', targets: ['5ht1a'], potency: 4 },
@@ -75,7 +75,7 @@ export default {
   achei: drug({
     name: 'Cholinesterase inhibitor',
     blurb: 'slows acetylcholine breakdown',
-    card: 'An enzyme inhibitor, for example donepezil. It blocks the enzyme that destroys acetylcholine, so what the surviving cholinergic cells release lasts longer. Used for memory in Alzheimer\'s disease.',
+    card: 'An enzyme inhibitor, for example donepezil. It blocks the enzyme that destroys acetylcholine, so what the surviving cholinergic cells release lasts longer. Used for memory in Alzheimer\'s disease; it needs those cells to be firing, and it reaches the acetylcholine of the gut and heart too (nausea, a slow pulse).',
     where: 'acetylcholinesterase',
     sign: +1, transmitter: 'ach',
     params: { class: 'enzyme', targets: ['ach'], potency: 2.5 },
@@ -83,7 +83,7 @@ export default {
   benzo: drug({
     name: 'GABA-A positive modulator',
     blurb: 'makes GABA-A inhibition stronger',
-    card: 'A benzodiazepine, for example diazepam. It binds GABA-A receptors and makes each opening by GABA more effective. It does nothing without GABA, which is why it is much safer than drugs that open the channel directly. Calming, anticonvulsant and sedating.',
+    card: 'A benzodiazepine, for example diazepam. It binds at a site of its own on many kinds of GABA-A receptor and makes GABA\'s own effect bigger; at ordinary doses it needs GABA to open the channel, which is why it is safer in overdose than a drug that opens the channel itself. Those receptors are widespread, so the same dose calms, stops seizures and makes people drowsy. Taken for weeks the system adapts, so the dose does less and stopping abruptly can bring seizures.',
     where: 'every GABA-A synapse',
     sign: -1, transmitter: 'gaba',
     params: { class: 'pam', targets: ['gabaa'] },
@@ -91,7 +91,7 @@ export default {
   nablock: drug({
     name: 'Sodium-channel blocker',
     blurb: 'damps fast firing most',
-    card: 'An anticonvulsant, for example carbamazepine or phenytoin. It binds sodium channels in their inactivated state, which they reach often only when a cell fires fast. So it cuts high-frequency firing (a seizure) much more than normal firing.',
+    card: 'An anticonvulsant, for example carbamazepine or phenytoin. It binds inactivated sodium channels much more readily than resting ones, and fast firing leaves less time to recover between spikes, so block builds up in a cell firing at 100 Hz and hardly at all in one firing at 10 Hz.',
     where: 'voltage-gated sodium channels, every cell',
     sign: -1,
     params: { class: 'channel', targets: ['nav'] },
@@ -99,7 +99,7 @@ export default {
   morphine: drug({
     name: 'μ-opioid agonist',
     blurb: 'activates μ-opioid receptors',
-    card: 'Morphine (from the opium poppy), and heroin, fentanyl and others. It activates μ-opioid receptors: pain relief, euphoria through disinhibition of dopamine cells, slowed breathing. With daily use the cells adapt: tolerance, then withdrawal when it stops.',
+    card: 'A μ-opioid agonist, for example morphine. It activates the receptor the body\'s own endorphins use: the strongest analgesia medicine has, together with slowed breathing, constipation and, through disinhibition of dopamine cells, a reinforcing effect. Kept up for days, the receptor becomes less responsive and the cells build opposing signals of their own; both blunt the drug (tolerance), and the opposing drive is what shows when the drug goes (withdrawal).',
     where: 'every μ-opioid receptor',
     sign: -1, transmitter: 'opi',
     params: { class: 'agonist', targets: ['mu'] },
@@ -107,7 +107,7 @@ export default {
   naloxone: drug({
     name: 'μ-opioid antagonist',
     blurb: 'blocks μ-opioid receptors',
-    card: 'Naloxone (Narcan) displaces opioids from μ receptors and blocks them. It reverses an overdose within minutes, and in someone who has adapted to opioids it brings on withdrawal at once.',
+    card: 'Naloxone (Narcan) displaces opioids from μ receptors and blocks them. It can restore breathing within minutes in an opioid overdose, though further doses may be needed, and in someone physically dependent on opioids it brings on sudden withdrawal.',
     where: 'every μ-opioid receptor',
     sign: +1, transmitter: 'opi',
     params: { class: 'antagonist', targets: ['mu'], potency: 4 },
@@ -115,7 +115,7 @@ export default {
   caffeine: drug({
     name: 'Adenosine antagonist',
     blurb: 'blocks adenosine receptors',
-    card: 'Caffeine blocks A1 and A2A adenosine receptors, so the sleep pressure that has built up cannot be felt. The adenosine is still there, which is why the tiredness returns when the caffeine wears off.',
+    card: 'Caffeine blocks A1 and A2A adenosine receptors, so the sleep pressure that has built up cannot be felt. The adenosine is still there, which is why the tiredness returns when the caffeine wears off. Taken daily the system adapts - in animals the A1 receptors become more numerous, which is one explanation - and stopping leaves that adaptation facing the day\'s adenosine: the headache and sleepiness of caffeine withdrawal.',
     where: 'A1 and A2A receptors',
     sign: +1, transmitter: 'ado',
     params: { class: 'antagonist', targets: ['a1', 'a2a'] },
@@ -123,15 +123,15 @@ export default {
   amphetamine: drug({
     name: 'Dopamine releaser',
     blurb: 'releases dopamine without spikes',
-    card: 'Amphetamine enters dopamine and noradrenaline terminals through their transporters and makes them run backwards, pushing transmitter out whether or not the cell fires. Used for ADHD; at high doses, a drug of abuse.',
+    card: 'A releasing agent, for example dexamfetamine, prescribed for ADHD and narcolepsy. It enters dopamine and noradrenaline terminals through their own transporters and makes them run backwards, pushing transmitter out whether or not the cell fires. That is the difference from a reuptake blocker, which can only prolong what firing has already released.',
     where: 'dopamine and noradrenaline terminals',
     sign: +1, transmitter: 'da',
     params: { class: 'releaser', targets: ['da', 'ne'] },
   }),
   cocaine: drug({
     name: 'Monoamine reuptake blocker',
-    blurb: 'blocks dopamine reuptake',
-    card: 'Cocaine blocks the transporters that clear dopamine, noradrenaline and serotonin, so each release lingers. It only amplifies what the cells release; it does not release anything itself, unlike amphetamine.',
+    blurb: 'needs the cells to be firing',
+    card: 'A monoamine reuptake blocker. Methylphenidate, prescribed for ADHD, blocks the dopamine and noradrenaline transporters; cocaine blocks those two and the serotonin transporter as well, and reaches the brain far faster. Either way the drug only amplifies what the cells release: where they are quiet, or lost, it does nothing.',
     where: 'dopamine, noradrenaline and serotonin transporters',
     sign: +1, transmitter: 'da',
     params: { class: 'reuptake', targets: ['da', 'ne', '5ht'] },
@@ -147,7 +147,7 @@ export default {
   orxblock: drug({
     name: 'Orexin antagonist',
     blurb: 'blocks orexin receptors',
-    card: 'A sleeping pill, for example suvorexant. It blocks orexin receptors, so the arousal nuclei lose their steady push and sleep comes more easily: a mild, drug-induced version of narcolepsy.',
+    card: 'A sleeping pill, for example suvorexant. It blocks orexin receptors, so the arousal nuclei lose their steady push and sleep comes more easily. Narcolepsy is what follows when those cells are lost for good; a night of the drug is a far milder and reversible nudge in the same direction.',
     where: 'orexin receptors',
     sign: -1, transmitter: 'orx',
     params: { class: 'antagonist', targets: ['ox'] },

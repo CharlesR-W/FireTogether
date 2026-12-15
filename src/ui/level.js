@@ -1,7 +1,7 @@
 // The level screen: wires the palette, canvas, inspector, scope, ruler and
 // sidebar to the store, and handles keyboard shortcuts.
 import { h, fill, toast } from './dom.js';
-import { state, on, edit, commit, undo, redo, select, run, newId, referenceScore, countScore, ruleName, persist } from './store.js';
+import { state, on, edit, commit, undo, redo, select, run, newId, referenceScoreLater, countScore, ruleName, persist } from './store.js';
 import { levelRec, completeStatement, recordExperiment } from '../game/save.js';
 import { createCanvas } from './canvas.js';
 import { renderLeft } from './palette.js';
@@ -12,6 +12,7 @@ import { createSidebar } from './sidebar.js';
 import { openDebrief } from './debrief.js';
 import { nextLevel } from './progress.js';
 import { shortName } from './theme.js';
+import { givenDrugs, drugEntry, levelDoses, doseLabel, drugText } from './drugs.js';
 
 const views = {};
 async function loadView(id) {
@@ -112,7 +113,8 @@ export function mountLevel(root, app) {
       if (n?.fixed) { toast('That part belongs to the job and cannot be removed.', 'info'); return; }
       if (refuse(edit((b) => { b.nodes = b.nodes.filter((q) => q.id !== sel.id); b.edges = b.edges.filter((e) => e.from !== sel.id && e.to !== sel.id); }))) return;
     } else {
-      if ((lv.start?.edges || []).some((e) => e.id === sel.id)) { toast('That synapse belongs to the job and cannot be removed.', 'info'); return; }
+      // only synapses the level marks fixed are the job's; other starting synapses are the player's to change
+      if ((lv.start?.edges || []).some((e) => e.id === sel.id && e.fixed)) { toast('That synapse belongs to the job and cannot be removed.', 'info'); return; }
       if (refuse(edit((b) => { b.edges = b.edges.filter((e) => e.id !== sel.id); }))) return;
     }
     state.selection = null; closeFloat(); emitLocal();
@@ -152,22 +154,39 @@ export function mountLevel(root, app) {
     canvas: () => canvas, onPlace: place,
     onToggleDrug: toggleDrug,
   });
+  // build.drugs entries are 'id' (standard dose) or { id, dose }: see drugs.js
   function toggleDrug(id) {
-    refuse(edit((b) => { b.drugs = b.drugs || []; const k = b.drugs.indexOf(id); if (k >= 0) b.drugs.splice(k, 1); else b.drugs.push(id); }));
-    leftView.redraw();
+    refuse(edit((b) => {
+      const list = givenDrugs(b), k = list.findIndex((d) => d.id === id);
+      if (k >= 0) list.splice(k, 1); else list.push({ id, dose: 1 });
+      b.drugs = list.map((d) => drugEntry(d.id, d.dose));
+    }));
   }
-  // chapter 6: the drugs on offer, as a row of switches above the canvas
+  function setDose(id, dose) {
+    refuse(edit((b) => { b.drugs = givenDrugs(b).map((d) => drugEntry(d.id, d.id === id ? dose : d.dose)); }));
+  }
+  // chapter 6: the drugs on offer, as a row of switches above the canvas; a
+  // given drug shows its dose choices when the level offers doses
   function drawDrugs() {
     const ids = (lv.palette?.drugs || []).filter((id) => P[id]);
     drugBar.hidden = !ids.length;
     if (!ids.length) return;
-    const given = new Set(state.build.drugs || []);
+    const given = new Map(givenDrugs(state.build).map((d) => [d.id, d.dose]));
+    const doses = levelDoses(lv);
     fill(drugBar, h('span', { class: 'k' }, 'Drugs'), ...ids.map((id) => {
-      const p = P[id], on = given.has(id);
-      const b = h('button', { class: `drug${on ? ' on' : ''}`, type: 'button', 'data-drug': id, title: `${p.name}: ${p.card || p.blurb || ''}\n\nClick to ${on ? 'withdraw' : 'give'}.` },
+      const p = P[id], on = given.has(id), dose = given.get(id);
+      const b = h('button', { class: `drug${on ? ' on' : ''}`, type: 'button', 'data-drug': id, 'aria-pressed': String(on),
+        title: `${on ? drugText(p.name, dose, doses) : p.name}: ${p.card || p.blurb || ''}\n\nClick to ${on ? 'withdraw' : 'give'}.` },
         h('span', { class: 'box' }), h('b', null, p.name), h('span', { class: 'cls' }, drugWhat(P, p)));
       b.addEventListener('click', () => { toggleDrug(id); leftView.showCard?.(id); });
-      return b;
+      if (!on || !doses) return b;
+      const chips = doses.map((x) => {
+        const c = h('button', { class: `dose${x === dose ? ' on' : ''}`, type: 'button', role: 'radio', 'aria-checked': String(x === dose), 'data-dose': x,
+          title: `${p.name} at ${x === 1 ? 'the standard dose' : `${x} times the standard dose`}` }, doseLabel(x, doses));
+        c.addEventListener('click', () => setDose(id, x));
+        return c;
+      });
+      return h('span', { class: 'drug-group' }, b, h('span', { class: 'doses', role: 'radiogroup', 'aria-label': `${p.name} dose` }, ...chips));
     }));
     // one row only: drop the class · target notes if they do not fit (they stay in the tooltip)
     drugBar.classList.remove('compact');
@@ -184,23 +203,26 @@ export function mountLevel(root, app) {
   const sidebar = createSidebar(right, {
     parts: P, level: lv, rec: () => levelRec(state.save, lv.id),
     score: () => (state.out?.score && !state.stale ? state.out.score : { ...countScore(lv, state.build), energy: null }),
-    refScore: () => state.refScore[lv.id] ?? (lv.reference ? countScore(lv, lv.reference) : null),
+    refScore: () => state.refScore[lv.id] ?? (lv.reference ? { ...countScore(lv, lv.reference), energy: null } : null),
     hints: () => state.hints,
     onHint: () => { state.hints = Math.min((lv.hints || []).length, state.hints + 1); levelRec(state.save, lv.id).hints = state.hints; persist(); sidebar.render(); },
     solved: () => levelRec(state.save, lv.id).solved,
     onReveal: () => debrief(),
   });
 
-  let modal = null, running = false, runTimer = null, debriefTimer = null, dead = false;
+  let modal = null, running = false, runTimer = null, debriefTimer = null, dead = false, refCancel = () => {};
   function debrief() {
     if (dead) return;
     modal?.close();
     const nx = nextLevel(state.src.levels, lv.id);
-    modal = openDebrief({ onClose: () => { modal = null; }, level: lv, parts: P, score: state.out?.score || levelRec(state.save, lv.id).best, ref: state.refScore[lv.id],
+    // the score of the canvas only if it has just passed; otherwise the saved best
+    const fresh = !!(state.out?.pass && !state.stale && state.out.score);
+    modal = openDebrief({ onClose: () => { modal = null; }, level: lv, parts: P, fresh,
+      score: fresh ? state.out.score : levelRec(state.save, lv.id).best, ref: state.refScore[lv.id],
       done: (id) => !!state.save.notebook[id],
-      onComplete: (id) => { completeStatement(state.save, id); persist(true); app.refreshTop(); },
+      onComplete: (id) => { completeStatement(state.save, id); const ok = persist(true); app.refreshTop(); return ok; },
       runTest: state.src.runTest, m: state.src.m,
-      onExperiment: (r) => { recordExperiment(state.save, lv.id, lv.experiment.id, r); persist(true); app.refreshTop(); },
+      onExperiment: (r) => { recordExperiment(state.save, lv.id, lv.experiment.id, r); const ok = persist(true); app.refreshTop(); return ok; },
       next: nx, onNext: () => app.openLevel(nx.id), onMap: () => app.show('map') });
   }
 
@@ -224,9 +246,13 @@ export function mountLevel(root, app) {
       running = false; runBtn.disabled = false; runBtn.textContent = '▶ Run tests'; runBtn.classList.remove('running');
     }
     if (out.errors?.length) refuse(out.errors[0]);
-    if (out.pass && state.refScore[lv.id] === undefined) referenceScore(lv);
     leftView.setTestStatus(out.tests.map((t) => (t.pass ? 'pass' : 'fail')));
     renderAll();
+    // the brain's score needs its own simulation: do it after this result is on screen
+    if (out.pass && state.refScore[lv.id] === undefined) {
+      refCancel();
+      refCancel = referenceScoreLater(lv, () => { if (!dead) sidebar.render(); });
+    }
     const unfinished = (lv.notebook || []).some((st) => !state.save.notebook[st.id]) || (lv.experiment?.id && !state.save.notebook[lv.experiment.id]);
     clearTimeout(debriefTimer);
     if (out.pass && (newlySolved || unfinished)) debriefTimer = setTimeout(debrief, 350);
@@ -242,12 +268,12 @@ export function mountLevel(root, app) {
     undoBtn.disabled = !state.past.length; redoBtn.disabled = !state.future.length;
     canvas.render(); scope.render(); sidebar.render();
     renderRuler(rulerPanel, { parts: P, level: lv, build: state.build });
-    drawInspector(); drawDrugs();
+    drawInspector(); drawDrugs(); leftView.syncDrugs?.();
   }
   function emitLocal() { renderAll(); }
 
   const off = on((what) => {
-    if (state.screen !== 'level') return;
+    if (state.screen !== 'level' || what === 'savefail') return;
     if (what === 'select') { canvas.render(); drawInspector(); return; }
     renderAll();
   });
@@ -279,7 +305,7 @@ export function mountLevel(root, app) {
     destroy() {
       dead = true;
       off(); document.removeEventListener('keydown', onKey); ro.disconnect(); closeFloat();
-      clearTimeout(runTimer); clearTimeout(debriefTimer); modal?.close(); scope.destroy?.();
+      clearTimeout(runTimer); clearTimeout(debriefTimer); refCancel(); modal?.close(); scope.destroy?.();
     },
   };
 }

@@ -113,7 +113,7 @@ function check41(want) {
       const k = s[bad];
       if (want[bad] && !k.n) fail = { id: 'no-path', text: `The ${bad} came before every shock, but the alarm cell has no synapse from it to change.` };
       else if (want[bad] && k.grew && k.receptors.every((x) => x === 'nmda'))
-        fail = { id: 'nmda-only', text: `The ${bad} came just before every shock, and its synapse grew from ${f1(k.w0)} to ${f1(k.w)}. But it is an NMDA synapse: at rest magnesium blocks its channel, so the ${bad} alone barely stirs the alarm cell.` };
+        fail = { id: 'nmda-only', text: `The ${bad} came just before every shock, and its synapse grew from ${f1(k.w0)} to ${f1(k.w)}. But it is an NMDA synapse: at rest magnesium blocks most of its current, so the ${bad} alone barely stirs the alarm cell.` };
       else if (want[bad]) fail = { id: 'no-learning', text: `The ${bad} came just before every shock, yet afterwards it still does not set off the alarm cell. ` + (!k.grew ? 'Its synapse is as weak as the day it was made: nothing in training changed it.' : 'Its synapse grew, but not into one the alarm cell answers on its own.') };
       else fail = { id: 'false-alarm', text: `The ${bad} never came with a shock, yet the alarm cell now fires to it.` + (k.grew ? ' Its synapse grew anyway.' : '') };
     }
@@ -145,7 +145,7 @@ const level41 = {
   ],
   reveal: {
     title: 'How the amygdala does it: long-term potentiation',
-    text: 'Fear conditioning, Pavlov\'s bell with a shock for food, is stored partly at synapses onto lateral amygdala cells. Their NMDA receptors open only when glutamate arrives while the cell is depolarised, so they detect the pairing; the calcium they let in makes the spine add AMPA receptors, which carry the learned response. Bliss and Lømo found this long-term potentiation in the rabbit hippocampus in 1973; seconds of pairing induce it and it lasts hours to weeks. Here a dozen pairings do it; an animal can learn from one. Real fear learning also cares about order: a cue that comes just after the shock is learned weakly, if at all, which a rule that ignores order, like this one, would miss.',
+    text: 'Fear conditioning, Pavlov\'s bell with a shock for food, is stored partly at synapses onto lateral amygdala cells. Their NMDA receptors pass much current only when glutamate arrives while the cell is depolarised, so they detect the pairing; the calcium they let in makes the spine add AMPA receptors, which carry the learned response. Bliss and Lømo found this long-term potentiation in the rabbit hippocampus in 1973; seconds of pairing induce it and it lasts hours to weeks. Here a dozen pairings do it; an animal can learn from one. Order matters too: a cue just after a shock can sometimes gain fear after one pairing, or come to signal safety after many. A rule that ignores order, like this one, cannot capture that.',
   },
   unlocks: ['hebb'],
   notebook: [
@@ -169,8 +169,8 @@ const level41 = {
     build: ref41('nmda'),
     test: 0,
     readout: (r, ctx) => { const { n, readouts } = read41(r, ctx); return [{ label: 'tone alone', value: fmtSp(n.tone) }, readouts[0]]; },
-    after: 'The NMDA synapse grew just as much, but magnesium blocks its channel at a resting cell, so on its own it can hardly depolarise it. In the amygdala NMDA receptors detect the pairing; the AMPA receptors the synapse then adds carry the learned response.',
-    card: { q: 'Why can a synapse with only NMDA receptors not fire a resting cell, however strong?', a: 'Magnesium blocks the NMDA channel at rest; it opens only when the cell is already depolarised' },
+    after: 'The NMDA synapse grew just as much, but magnesium blocks most of its current at a resting cell, so on its own it can hardly depolarise it. In the amygdala NMDA receptors detect the pairing; the AMPA receptors the synapse then adds carry the learned response.',
+    card: { q: 'Why is an NMDA-only synapse weak at a resting cell, however much it grows?', a: 'Magnesium blocks much of its current at resting voltages; depolarisation relieves the block' },
     label: 'NMDA synapses' },
   reference: ref41(),
   wrong: [
@@ -603,7 +603,7 @@ const level44 = {
   engine: 'spiking',
   client: 'Visual cortex, layer 2/3',
   job: 'Two shapes keep appearing, each two of the four spots lit together. Afterwards each cell should answer one shape (4 spikes or more) and ignore the other (2 or fewer). Either cell may take either shape, but not the same one. Which spots make a shape changes from test to test. In the last test, after the same training, each shape shows only one of its two spots; each cell should still answer its own. In this patch of cortex every new synapse starts at strength 2.',
-  palette: { ...PALETTE_BASE, strength: S4, cells: ['pyr', 'pv'], receptors: ['ampa', 'gabaa'], rules: taught(4), max: { cells: 4, edges: 14 } },
+  palette: { ...PALETTE_BASE, strength: S4, cells: ['pyr', 'pv'], receptors: ['ampa', 'gabaa'], rules: taught(4), max: { cells: 4, edges: 22 } },
   rules: ['inputs-excite', 'weights'],
   start: start44(),
   tests: [
@@ -619,7 +619,7 @@ const level44 = {
   ],
   reveal: {
     title: 'How cortex does it: competition',
-    text: 'Hebbian synapses alone make every cell learn the loudest thing in its input. Inhibition between cells turns them into rivals: whoever wins a pattern silences the other, so the loser never fires with it and never learns it. Here the rivalry itself had to be learned: a cell\'s synapse onto a basket cell was at first too weak to fire it and grew as the two fired together. Synapses onto real interneurons do change, but by rules that differ from synapse to synapse: Hebbian at some feedforward inputs (Lamsa and colleagues, 2005), anti-Hebbian at the feedback synapses from pyramidal cells like this one (Lamsa and colleagues, 2007). Plain Hebb stands in for them here. Peter Földiák showed in 1990 that Hebbian feedforward synapses plus anti-Hebbian inhibition between outputs make cells pick out different features.',
+    text: 'Hebbian synapses alone make every cell learn the loudest thing in its input. Inhibition between cells turns them into rivals: whoever wins a pattern silences the other, so the loser never fires with it and never learns it. Here the rivalry itself had to be learned: a cell\'s synapse onto a basket cell was at first too weak to fire it and grew as the two fired together. Synapses onto real interneurons do change, by rules that differ from synapse to synapse. In hippocampus Lamsa and colleagues found Hebbian strengthening at some feedforward inputs (2005), and at some feedback inputs strengthening only while the interneuron stayed hyperpolarised (2007). Plain Hebb stands in for them here. Peter Földiák showed in 1990 that Hebbian feedforward synapses plus anti-Hebbian inhibition between outputs make cells pick out different features.',
   },
   unlocks: ['antihebb'],
   notebook: [
@@ -910,7 +910,7 @@ const level46 = {
     test: 1,
     readout: (r, ctx) => [{ label: 'cell rate', value: `${cnt(ctx.m, r, ctx.ports.cell, 0, 1000)} spikes/s` }, ...read46(r, ctx).readouts],
     after: 'Fixed inhibition suits one amount of excitation. When the other ear joined in, nothing told the inhibitory synapse, so the cell ran away.',
-    card: { q: 'Why can\'t fixed inhibition keep a cell in range when its excitation changes?', a: 'It is sized for one level of excitation; only inhibition that learns from the target\'s rate keeps pace' },
+    card: { q: 'Why can\'t fixed inhibition keep a cell in range when its excitation changes?', a: 'Here the interneuron fired the same whatever the excitation, so the inhibitory synapse itself had to adapt' },
     label: 'inhibition fixed' },
   reference: ref46(),
   wrong: [
@@ -1033,7 +1033,7 @@ const level47 = {
   engine: 'spiking',
   client: 'Visual cortex, layer 4',
   job: 'A young cell already answers both eyes (2 spikes or more to either alone). Some weeks one eye is kept shut (a shut eye still fires now and then, at random); afterwards the cell should answer only the eye that saw. If both eyes saw the same scenes, or neither saw at all, it should still answer both. Some weeks the eyes squint: both see, but never the same thing at the same moment; afterwards the cell should answer one eye only, either one.',
-  palette: { ...PALETTE_BASE, cells: ['pyr', 'pv'], receptors: ['ampa', 'gabaa'], rules: taught(6), max: { cells: 3, edges: 6 } },
+  palette: { ...PALETTE_BASE, cells: ['pyr', 'pv'], receptors: ['ampa', 'gabaa'], rules: taught(6), max: { cells: 3, edges: 8 } },
   rules: ['inputs-excite', 'weights'],
   start: start47(),
   tests: [
@@ -1050,7 +1050,7 @@ const level47 = {
   ],
   reveal: {
     title: 'How the visual cortex does it: competition between the eyes',
-    text: 'Wiesel and Hubel sewed one eyelid of young kittens shut. Months later almost every cell in visual cortex answered only the open eye, though the shut eye\'s own pathway still worked. Shut both eyes and many cells still answered both: the eyes compete, and an eye loses only to a rival. In 1965 Hubel and Wiesel gave kittens a squint instead: both eyes saw, but never the same thing at the same place, and most cells came to answer one eye only. It works only in a critical period early in life; in adult cats shutting an eye does little. A child\'s lazy eye is treated by patching the good one, early, for the same reason. The game simplifies: in real cortex the shut eye is thought to lose mainly because its own synapses weaken when its stray spikes fail to fire the cell (a Hebbian rule known as BCM), while scaling mostly drives the later rise of the open eye\'s responses.',
+    text: 'Wiesel and Hubel sewed one eyelid of young kittens shut. Months later almost every cell in visual cortex answered only the open eye, though the shut eye\'s own pathway still worked. Shut both eyes and many cells still answered both: the eyes compete, and an active rival makes the shut eye lose far more ground. In 1965 Hubel and Wiesel gave kittens a squint instead: both eyes saw, but never the same thing at the same place, and most cells came to answer one eye only. It works only in a critical period early in life; in adult cats shutting an eye does little. A child\'s lazy eye is treated by patching the good one, early, for the same reason. The game simplifies: in real cortex weak activation can depress the shut eye\'s synapses, as BCM-type rules predict, and the later rise of the open eye\'s responses may involve both scaling and potentiation.',
   },
   unlocks: [],
   notebook: [
@@ -1061,7 +1061,7 @@ const level47 = {
     { id: '4-7-b',
       text: 'Shutting both eyes causes {0} loss than shutting one, because the eyes {1}.',
       blanks: [{ answer: 'less', options: ['less', 'more', 'the same'] }, { answer: 'compete', options: ['compete', 'cooperate', 'never meet'] }],
-      card: { q: 'Why does binocular deprivation do less harm to cortical responses than monocular deprivation?', a: 'The eyes compete; a deprived eye loses only to an active rival' } },
+      card: { q: 'Why does binocular deprivation do less harm to cortical responses than monocular deprivation?', a: 'The eyes compete: an active rival makes a deprived eye lose more ground' } },
     { id: '4-7-c',
       text: 'With a squint both eyes see, but cells come to answer {0}, because the eyes\' inputs no longer fire {1}.',
       blanks: [{ answer: 'one eye only', options: ['one eye only', 'both eyes', 'neither eye'] }, { answer: 'together', options: ['together', 'at all', 'apart'] }],

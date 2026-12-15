@@ -110,7 +110,12 @@ Rate engine (chapters 5-6) extras, all optional (full list in the header of
 - edge fields: `map` (`'topo' | 'all' | 'random'`, how units connect; default
   topo between equal unit counts, else all), `p` (random map density), `w0`,
   `eta` (multiplier on the rule's rate), `adapt`.
-- `build.drugs` entries are drug part ids (dose 1).
+- `build.drugs` entries are drug part ids (dose 1) or `{ id, dose }`, each drug at most once.
+  A level may set `palette.doses`, a short ascending list of multipliers containing 1
+  (e.g. `[0.3, 1, 3]`); the dose must then be one of them. Without it, dose is absent or 1.
+- Player synapses carry only `id, from, to, receptor, strength, stp, rule, delay, map, label`
+  (`map` only from `palette.maps`); `w0`, `eta`, `adapt`, `p` only as the level's own start
+  edge sets them. A missing `strength` means 1 in the spiking engine and 2 in the rate engine.
 
 ## 4. Engine
 
@@ -275,7 +280,11 @@ const out = runLevel(level, build);
 
 `validate(level, build)` enforces: only palette parts, limits, fixed nodes
 intact, Dale's principle, and any per-level rule in `level.rules` (array of
-rule ids implemented in validate.js, e.g. `'inputs-excite'`).
+rule ids implemented in validate.js, e.g. `'inputs-excite'`). Fixed status and
+seals come from `level.start`, never from the build. Limits and score count the
+same parts, `chargeable(level, build)` in validate.js: everything except the level's
+own fixed parts, so editable start parts count towards `palette.max`. Function rules
+are skipped while the build has `wiring`, `palette` or `fixed` errors.
 
 Also in run.js: `runTest(level, test, build)` runs one test (same shape as an entry of
 `out.tests`), `portsOf(build)`, and `m` (= `{ ...measure, ...measureRate }`, the object
@@ -307,10 +316,17 @@ Additions: `notebook[experimentId] = true` once an experiment has been seen,
 (include told statements in the flashcard export). Saved builds are
 repaired on load against the current level (unknown parts, missing fixed nodes
 and dangling synapses are dropped or restored), so levels may change freely.
+Fixed nodes are rebuilt from the level (only the player's x/y, and channels where
+`opts.editable`, are kept); saved drug doses snap to the nearest of `palette.doses`.
+The save is written only when something changed (and on leaving the page). When another
+tab writes it, this tab adopts the newer save, keeping solved levels, best scores and
+notebook entries from both. If storage refuses, a banner says progress is not being saved.
 
 Population nodes whose `opts.base` or part `params.base` is above 0 are marked
 "tonic N Hz" on the canvas before any run. `palette.drugs` also appear as a
 row of switches above the canvas, labelled with `params.class` and `targets`.
+With `palette.doses`, a given drug shows one chip per dose: "low / standard / high"
+when there are three, otherwise "×0.3" and so on. Experiment labels name dose changes.
 
 ## 8. Tests every level must have
 

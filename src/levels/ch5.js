@@ -141,7 +141,7 @@ function eiFail(kind, build, iHz) {
     return { id: 'runaway', text };
   }
   const text = !has(build, 'in', 'E') ? 'The pyramidal cells stay nearly silent even under strong drive: the drive never reaches them.'
-    : has(build, 'in', 'I') ? `The pyramidal cells stay nearly silent even under strong drive. Here the drive excites the interneurons directly as well (${r0(iHz)} Hz), and at this strength their inhibition outweighs the drive's excitation of the pyramidal cells. Feedforward inhibition has to stay weaker than the direct excitation it comes with.`
+    : has(build, 'in', 'I') ? `The pyramidal cells stay nearly silent even under strong drive. Here the drive excites the interneurons directly as well (${r0(iHz)} Hz), and at this strength their inhibition outweighs the drive's excitation of the pyramidal cells. In this model, feedforward inhibition has to stay weaker than the direct excitation it comes with.`
       : 'The pyramidal cells stay nearly silent even under strong drive: the inhibition holds them down harder than the drive lifts them.';
   return { id: 'silent', text };
 }
@@ -197,7 +197,7 @@ const holdSteady = {
   ],
   reveal: {
     title: 'How cortex does it: an inhibition-stabilised network',
-    text: 'In much of cortex, recurrent excitation is strong enough that on its own it would run away; fast interneurons that track the pyramidal rate hold it, and excitation and inhibition rise together with the input. Such a network is called inhibition-stabilised. Tsodyks and colleagues predicted in 1997 the odd thing in your second test: drive the interneurons harder and they end up firing less, because the pyramidal cells that drive them fall further. Ozeki, Ferster and colleagues found the signature in cat visual cortex in 2009, and optogenetic tests suggest it is widespread. Real cortex also has feedforward inhibition, thalamic input onto the interneurons themselves; kept weaker than the direct excitation, it sharpens timing rather than silencing the patch. No one tunes the balance by hand: inhibitory synapses are themselves plastic, and are thought to find it from local signals.',
+    text: 'In much of cortex, recurrent excitation is strong enough that on its own it would run away; fast interneurons that track the pyramidal rate hold it, and excitation and inhibition rise together with the input. Such a network is called inhibition-stabilised. Tsodyks and colleagues predicted in 1997 the odd thing in your second test: drive the interneurons harder and they end up firing less, because the pyramidal cells that drive them fall further. Ozeki, Ferster and colleagues found the signature in cat visual cortex in 2009, and optogenetic tests suggest it is widespread. Real cortex also has feedforward inhibition: thalamic input excites the interneurons, often more strongly than the pyramidal cells, and their inhibition follows within milliseconds, sharpening timing. This rate model does not resolve timing that fine, so here strong feedforward inhibition only silences the patch. No one tunes the balance by hand: inhibitory synapses are themselves plastic, and are thought to find it from local signals.',
   },
   unlocks: ['ctxE', 'ctxI'],
   notebook: [
@@ -223,8 +223,8 @@ const holdSteady = {
     readout(r, { m, ports }) {
       return [{ label: 'interneurons before → after', value: `${r0(m.hz(r, ports.I, 300, 500))} → ${r0(m.hz(r, ports.I, 800, 1000))} Hz` }];
     },
-    after: 'Without recurrent excitation the interneurons simply fire more when pushed, as you would expect. The paradoxical fall happens only when the pyramidal cells would run away without them: it is the test experimenters use to tell the two regimes apart.',
-    card: { q: 'How can you tell experimentally whether a cortical network is inhibition-stabilised?', a: 'Drive its interneurons: if their steady rate falls, it is' },
+    after: 'Without recurrent excitation the interneurons simply fire more when pushed, as you would expect. In this model the paradoxical fall happens only when the pyramidal cells would run away without them, which is why experimenters look for it.',
+    card: { q: 'In a simple model of pyramidal cells and interneurons, how can you tell if it is inhibition-stabilised?', a: 'Drive the interneurons gently: if their steady rate falls, it is. In cortex the result depends on which cells are driven' },
   },
   reference: eiBuild(EI_REF()),
   wrong: [
@@ -435,14 +435,14 @@ const pickOne = {
   ],
   reveal: {
     title: 'How the brain does it: focused go, diffuse stop',
-    text: 'Each action has its own focused direct route, but the subthalamic nucleus, the one excitatory nucleus inside the basal ganglia, spreads its output across many channels of GPi. Every bid feeds this common brake; only the channel whose direct route is strongest gets under it. Mink described this in 1996 as a focused "go" set in a diffuse "stop", and Redgrave, Prescott and Gurney argued in 1999 that it makes the basal ganglia a central switch that picks one action at a time. There is a third route you may have left unbuilt: the indirect route, from D2 striatal cells through GPe, which in most accounts also restrains actions; how it divides that work with the STN is still debated.',
+    text: 'Each action has its own focused direct route, but the subthalamic nucleus, the one excitatory nucleus inside the basal ganglia, spreads its output more widely across GPi than the striatum does. Every bid feeds this common brake; only the channel whose direct route is strongest gets under it. Mink described this in 1996 as a focused "go" set in a diffuse "stop", and Redgrave, Prescott and Gurney argued in 1999 that it makes the basal ganglia a central switch that picks one action at a time. There is a third route you may have left unbuilt: the indirect route, from D2 striatal cells through GPe, which in most accounts also restrains actions; how it divides that work with the STN is still debated.',
   },
   unlocks: ['d2msn', 'gpe', 'stn'],
   notebook: [
     { id: '5-3-a',
-      text: 'For selection, the STN must excite the output nucleus in {0}.',
+      text: 'Here, for selection, the STN must excite the output nucleus in {0}.',
       blanks: [{ answer: 'every channel at once', options: ['every channel at once', 'one channel only'] }],
-      card: { q: 'Why is the hyperdirect (STN) route a brake on every action?', a: 'The STN projects diffusely, exciting GPi across channels; only the most strongly bid channel overcomes it' } },
+      card: { q: 'How can the STN act as a brake on competing actions?', a: 'Its output spreads across several GPi channels, so every bid raises the brake; only the most strongly bid channel overcomes it' } },
     { id: '5-3-b',
       text: 'With a diffuse brake in place, only the {0} bid gets through.',
       blanks: [{ answer: 'strongest', options: ['strongest', 'first', 'weakest'] }],
@@ -459,8 +459,8 @@ const pickOne = {
     build: pickBuild(brakes({ map: 'topo' })),
     test: 1,
     readout(r, { m, ports }) { return [{ label: 'thalamus', value: `${hzList(m.unitHz(r, ports.thal, ...BIDS_WINDOW))} Hz` }]; },
-    after: 'A focused brake presses on each channel in proportion to its own bid, so it cannot compare bids: strong enough to hold the losers, it also holds a lone winner. Selection needs a brake that every bid feeds and every channel feels.',
-    card: { q: 'Why must the STN brake be diffuse for action selection?', a: 'So each channel is held by the sum of all bids; only the strongest escapes' },
+    after: 'A focused brake presses on each channel in proportion to its own bid, so it cannot compare bids: strong enough to hold the losers, it also holds a lone winner. In this model, selection needs a brake that every bid feeds and every channel feels.',
+    card: { q: 'Why spread the STN brake across channels in this model?', a: 'So each channel is held by the sum of all bids; only the strongest escapes' },
   },
   reference: pickBuild(brakes()),
   wrong: [
@@ -587,7 +587,7 @@ const gatekeeper = {
       blanks: [{ answer: 'thalamus', options: ['thalamus', 'retina', 'motor cortex'] }],
       card: { q: 'How can attention act before cortex?', a: 'At the thalamus: top-down input lifts the attended relay channel, and TRN inhibition holds back the others' } },
     { id: '5-4-c', told: true,
-      text: 'In non-REM sleep the reticular nucleus paces {0}, and little input reaches cortex.',
+      text: 'In non-REM sleep the reticular nucleus paces {0}, and sensory responses can change.',
       blanks: [{ answer: 'spindles', options: ['spindles', 'gamma', 'theta'] }],
       card: { q: 'Which sleep rhythm does the TRN pace, and at what frequency?', a: 'Sleep spindles, about 11-15 Hz, in non-REM sleep' } },
   ],
@@ -598,8 +598,8 @@ const gatekeeper = {
     build: thBuild(TH_REF().filter((e) => e.id !== 'trn-thal')),
     test: 2,
     readout(r, { m, ports }) { return [{ label: 'cortex (left / right)', value: `${hzList(m.unitHz(r, ports.ctx, 300, 600))} Hz` }]; },
-    after: 'Attention still lifts the left channel, but both channels now come through strongly. Inhibition that takes the same amount off both channels hurts the weaker one more, which is how the reticular nucleus sharpens what attention picks.',
-    card: { q: 'How does TRN inhibition sharpen attention\'s effect on the relay?', a: 'Subtracting a similar amount from every channel leaves the boosted channel far ahead of the others' },
+    after: 'Attention still lifts the left channel, but both channels now come through strongly. Inhibition that takes the same amount off both channels hurts the weaker one more, which is how the reticular nucleus sharpens what attention picks in this model.',
+    card: { q: 'How does TRN inhibition sharpen attention\'s effect in this model?', a: 'Equal inhibition on every channel leaves the boosted one far ahead. In real thalamus, attention can also ease TRN inhibition of the attended channel' },
   },
   reference: thBuild(TH_REF()),
   wrong: [
@@ -720,7 +720,7 @@ const blinkInTime = {
   ],
   view: null,
   hints: [
-    'The deep nucleus can only fire when the Purkinje cells above it fall silent. Something must change them during training, and something must tell them when the puff came.',
+    'The deep nucleus fires faster when the Purkinje cells above it pause. Something must change them during training, and something must tell them when the puff came.',
     'Only one part here hears the puff and reaches the Purkinje cells. Which of the rules on offer listens to it?',
   ],
   reveal: {

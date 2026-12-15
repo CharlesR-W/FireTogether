@@ -16,6 +16,9 @@
 .rule.open { white-space: normal; }
 .rule .n { font: 10.5px var(--mono); color: var(--dim); margin-right: 5px; }
 .rule.new { box-shadow: inset 2px 0 0 var(--accent); }
+.rules.folded .rule.old { display: none; }
+.rule.fold { color: var(--dim); background: none; border: 1px dashed var(--line2); }
+.rule.fold:hover { color: var(--soft); }
 /* the level's own rules, under the chapter rules */
 .rules.here { margin-top: 6px; }
 .rules.here .here-h { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); font-weight: 600; margin: 0 0 3px; }
@@ -92,7 +95,12 @@ svg.canvas .target .halo { stroke: var(--accent); stroke-dasharray: none; }
 
 /* centre: scope */
 .scope-panel { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
-.lights { display: flex; gap: 4px; flex-wrap: nowrap; overflow: hidden; }
+.lights { display: flex; gap: 4px; flex-wrap: nowrap; overflow: hidden; flex: 0 1 auto; min-width: 0; }
+/* many tests: the heading keeps "Scope", the lights shorten their names (full name on hover); the one shown stays whole */
+.scope-panel .panel-head h3 { flex: 1 4 auto; min-width: 58px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.light { flex: 0 1 auto; min-width: 34px; }
+.light span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.light.on { flex-shrink: 0; }
 .light { display: flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 10px; font: 11px var(--mono); color: var(--dim); background: var(--item); cursor: pointer; border: 1px solid transparent; white-space: nowrap; }
 .light i { width: 8px; height: 8px; border-radius: 50%; background: var(--line2); flex: none; }
 .light.pass i { background: var(--pass); box-shadow: 0 0 5px var(--pass); }
@@ -109,7 +117,7 @@ svg.plot text.unitno { fill: var(--faint); font-size: 9px; }
 svg.plot.hovering text.scale { visibility: hidden; }
 .traces .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 12.5px; text-align: center; padding: 20px; line-height: 1.6; white-space: pre-line; }
 .traces.stale svg { opacity: .45; }
-.readouts { border-left: 1px solid var(--line); padding: 2px 0 0 12px; font-family: var(--mono); min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 7px; }
+.readouts { border-left: 1px solid var(--line); padding: 2px 0 0 12px; font-family: var(--mono); min-height: 0; overflow: hidden auto; scrollbar-width: thin; display: flex; flex-direction: column; gap: 7px; }
 .ro .k { font-size: 10.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; font-family: var(--sans); }
 .ro .k { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ro .v { font-size: 17px; font-weight: 600; color: var(--text); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -174,3 +182,11 @@ svg.plot.hovering text.scale { visibility: hidden; }
 .drugbar .drug.on { border-color: #b58cff; background: #2a2238; }
 .drugbar .drug.on .box { background: #b58cff; }
 .drugbar.compact .drug .cls { display: none; }
+/* drug doses: a given drug's dose choices sit on the right of its switch */
+.drugbar .drug-group { display: inline-flex; align-items: stretch; }
+.drugbar .drug-group .drug { border-radius: 5px 0 0 5px; }
+.drugbar .doses { display: inline-flex; border: 1px solid #b58cff; border-left: 0; border-radius: 0 5px 5px 0; background: #2a2238; overflow: hidden; }
+.drugbar .dose { background: none; border: 0; border-left: 1px solid #4a3a66; color: var(--dim); font: 11px var(--sans); padding: 0 8px; cursor: pointer; }
+.drugbar .dose:first-child { border-left: 0; }
+.drugbar .dose:hover { color: var(--text); }
+.drugbar .dose.on { color: var(--text); background: #4a3a66; font-weight: 600; }

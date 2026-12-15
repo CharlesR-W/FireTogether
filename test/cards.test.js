@@ -59,3 +59,8 @@ test('a told statement is marked, and left out of the export unless asked for', 
   assert.deepEqual(makeCards(ch, nb, { includeTold: true }).map((c) => c.id), ['6-1-a', '6-1-b']);
   assert.deepEqual(makeCards(ch, nb, { includeTold: true, exclude: ['6-1-b'] }).map((c) => c.id), ['6-1-a']);
 });
+
+test('toTSV quotes a field with a double quote and doubles the quotes inside', () => {
+  const tsv = toTSV([{ q: '"Fire together" means {…}', a: 'wire\ttogether', tags: 't' }], { header: false });
+  assert.equal(tsv, '"""Fire together"" means {…}"\twire together\tt\n');
+});
