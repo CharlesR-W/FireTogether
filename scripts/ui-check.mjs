@@ -14,7 +14,8 @@
 //    drag a part in, wire by click-click, a refused wire by drag (inline status
 //    line), Move and inspect (the inspector agrees with the scope), Run (the
 //    playhead moves), Attempts, scrub/step/replay (no new attempt, no new run);
-//    with reduced motion Run lands paused at the end.
+//    with reduced motion Run lands paused at the end. On 1-1, an armed wire completes
+//    on a click where its lead has snapped (just outside the cell's hit pad).
 //
 // usage: node scripts/ui-check.mjs [--mock | --dev] [--only 3-4] [--proof 3-4] [--big] [--size 960x470]
 //   sizes  laptop 960x470 (the primary size) and standard 1366x768 by default;
@@ -353,10 +354,10 @@ if (!only) {
   await page.waitForFunction(() => FT.state().screen === 'level', null, { timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(300);
   const st = await page.evaluate(() => ({ screen: FT.state().screen, level: FT.state().level, tour: !!document.querySelector('.tour'),
-    wiring: (FT.level()?.palette?.receptors || []).length > 0, cue: /Click a cell, then another/.test(document.querySelector('svg.canvas')?.textContent || '') }));
+    wiring: (FT.level()?.palette?.receptors || []).length > 0, cue: /Click a cell, then another|Connect .+: click /.test(document.querySelector('svg.canvas')?.textContent || '') }));
   if (st.screen !== 'level') fail(`first run: Begin did not open a job (${st.screen})`);
   if (st.tour) fail('first run: the retired tour still shows');
-  if (st.wiring && !st.cue) fail(`first run: ${st.level} needs synapses but the bench shows no "Click a cell, then another" cue`);
+  if (st.wiring && !st.cue) fail(`first run: ${st.level} needs synapses but the bench shows no wiring cue line`);
   await page.screenshot({ path: 'shots/ui-first-run.png' });
   await checkNoScroll(page, 'first run');
   await page.keyboard.press('?');
@@ -448,6 +449,10 @@ async function mouseBuild(id, size) {
     else console.log(`  refusal: ${text}`);
     if (toast) fail(`${tag}: the refusal also showed a toast: "${toast}"`);
     await shot('refusal');
+    // the next gesture starts clean: the refusal does not linger into it
+    await click(page, await nodeAt(page, added.id));
+    const after = await statusLine(page);
+    if (after) fail(`${tag}: a refusal stayed up into the next gesture ("${after}")`);
     await escapeAll(page);
   }
 
@@ -517,6 +522,38 @@ async function mouseBuild(id, size) {
   await ctx.close();
 }
 
+// A click that lands where the lead has visibly snapped: on 1-1, arm the input with a
+// click, then click just outside the cell's hit pad but inside the snap allowance. The
+// cell must show as the snap target and the click must open the synapse editor, as a
+// drag released at the same point does.
+async function nearClick(id, size) {
+  const tag = `${id} armed click near a cell [${size}]`;
+  const ctx = await browser.newContext();
+  const { page, errors } = await openPage(`level=${id}&unlock`, SIZES[size], ctx);
+  const nodes = await page.evaluate(() => FT.getBuild().nodes);
+  const from = nodes.find((n) => n.type === 'input'), to = nodes.find((n) => n.type !== 'input');
+  if (!from || !to) { fail(`${tag}: expected an input and a cell`); return ctx.close(); }
+  // the bench fits itself a frame after the page opens; a pad has no box until then
+  await page.waitForFunction(() => [...document.querySelectorAll('svg.canvas g.node .hit')].every((c) => c.getBoundingClientRect().width > 0), null, { timeout: 3000 });
+  const a = await nodeAt(page, from.id), z = await nodeAt(page, to.id);
+  const pad = await page.$eval(`svg.canvas g.node[data-id="${to.id}"] .hit`, (c) => c.getBoundingClientRect().width / 2);
+  const off = pad + 6;   // outside the pad, inside the 12 px snap allowance
+  const ux = Math.sign(a.x - z.x) || -1;
+  const p = { x: z.x + ux * off, y: z.y };
+  await click(page, a);
+  for (let k = 1; k <= 8; k++) await page.mouse.move(a.x + ((p.x - a.x) * k) / 8, a.y + ((p.y - a.y) * k) / 8);
+  await page.waitForTimeout(80);
+  const snapped = await page.$eval(`svg.canvas g.node[data-id="${to.id}"]`, (g) => g.classList.contains('snap'));
+  if (!snapped) fail(`${tag}: the lead did not snap to the cell ${off.toFixed(0)} px from its centre`);
+  await page.mouse.down(); await page.mouse.up();
+  await page.waitForTimeout(150);
+  if (!(await page.$('.rail .popover'))) fail(`${tag}: a click where the lead had snapped dropped the wire (status: "${await statusLine(page)}")`);
+  else console.log(`${tag}: the click ${off.toFixed(0)} px from the centre opens the synapse editor`);
+  await page.screenshot({ path: `shots/ui-near-click${size === 'laptop' ? '' : `-${size}`}.png` });
+  for (const e of errors) fail(`${tag} console: ${e}`);
+  await ctx.close();
+}
+
 // In Move, inspect each cell after a run: the inspector's scope button (on, off,
 // or kept on by the test) must match whether the scope draws a row for the cell.
 async function scopeAgreement(page, tag) {
@@ -569,6 +606,9 @@ async function reducedMotion(id) {
 if (proofId && (!only || only === proofId)) {
   for (const size of SIZE_NAMES) {
     try { await mouseBuild(proofId, size); } catch (e) { fail(`${proofId} mouse build [${size}]: the check itself broke: ${e.message.split('\n')[0]}`); }
+    if (levels.some((l) => l.id === '1-1')) {
+      try { await nearClick('1-1', size); } catch (e) { fail(`1-1 armed click [${size}]: the check itself broke: ${e.message.split('\n')[0]}`); }
+    }
   }
   try { await reducedMotion(proofId); } catch (e) { fail(`${proofId} reduced motion: the check itself broke: ${e.message.split('\n')[0]}`); }
 }

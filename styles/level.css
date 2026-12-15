@@ -4,7 +4,14 @@
 
 .level { min-height: 0; height: 100%; display: grid; grid-template-columns: var(--rail) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) var(--signals); }
-.level.expanded { grid-template-rows: minmax(120px, 1fr) minmax(0, 2.4fr); }
+/* expanded: the drawing keeps at least 216 px (level.js sets --bench-min); where that
+   leaves the scope too little, the scope shows alone under the bench's toolbar */
+.level.expanded { grid-template-rows: minmax(var(--bench-min, 260px), 1fr) minmax(0, 2.4fr); }
+.level.expanded.scope-only { grid-template-rows: auto minmax(0, 1fr); }
+.level.scope-only .bench > .drawing, .level.scope-only .tools > .draw { display: none; }
+.level.scope-only .tools { margin-bottom: .4em; }
+.level .sig-transport .tbtn.restore { min-width: 0; padding: 0 .75em; gap: .4em; color: var(--mint); box-shadow: inset 0 0 0 1px var(--mint); font-weight: 620; }
+.level .sig-transport .tbtn.restore:hover { background: var(--tint); color: var(--mint); }
 
 /* ---------- brief ---------- */
 .brief { grid-row: 1 / 3; min-height: 0; min-width: 0; display: flex; flex-direction: column; border-right: var(--seam); background: var(--base); }
@@ -231,6 +238,8 @@ table.readings td.better { color: var(--mint); }
   .brief h1 { margin: 4px 0 1px; }
   .brief-body { padding: 8px var(--g) 10px; }
   .brief .job { line-height: 1.36; }
+  /* on a short screen the folded job is one line, so a failed run's diagnosis fits under it */
+  .jobbox.folded .job { -webkit-line-clamp: 1; line-clamp: 1; }
   .brief .rule { margin-top: 9px; line-height: 1.34; padding-left: 9px; }
   .results { margin-top: 8px; padding-top: 6px; }
   .readings { margin-top: 3px; }

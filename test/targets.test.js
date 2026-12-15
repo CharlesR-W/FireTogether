@@ -115,3 +115,43 @@ test('6-4: drug schedule over days, judged windows from the readouts', () => {
   assert.deepEqual([drug.from, drug.to], [2 * 86400e3, 16 * 86400e3]);
   agrees(l, 0, l.reference);
 });
+
+test('every judged mark that names result rows names rows the brief shows (for highlighting)', () => {
+  for (const l of levels) {
+    l.tests.forEach((t, i) => {
+      const d = describeTargets(l, i, l.reference, runTest(l, t, l.reference));
+      const labels = new Set(d.rows.map((r) => r.label));
+      for (const m of d.marks) for (const r of m.rows || []) assert.ok(labels.has(r), `${l.id}/${i}: mark row "${r}" is not a result row`);
+    });
+  }
+});
+
+test('criteria on the marks state what the checks measure', () => {
+  const crit = (id, i) => describeTargets(lv(id), i, lv(id).start).marks.filter((m) => m.crit).map((m) => `${m.kind} ${m.crit}`);
+  assert.deepEqual(crit('4-1', 0), ['reply ≥2 spikes', 'silent ≤1 spike']);
+  assert.deepEqual(crit('4-1', 2), ['silent ≤1 spike', 'silent ≤1 spike']);
+  assert.ok(crit('1-1', 0).every((c) => c === 'reply Spike within 10 ms'));
+  const l = lv('5-3'), i = l.tests.findIndex((t) => t.name === 'two bids');
+  const c53 = crit('5-3', i);
+  assert.deepEqual(c53, ['reply Mean >5 Hz', 'silent Mean ≤5 Hz', 'silent Mean ≤5 Hz']);
+});
+
+test('4-1: weight rows carry the colour of their trace, the same in every test', () => {
+  const l = lv('4-1');
+  const keyOf = (i) => Object.fromEntries(describeTargets(l, i, l.reference, runTest(l, l.tests[i], l.reference)).rows.filter((r) => r.colour).map((r) => [r.label, r.colour]));
+  const k0 = keyOf(0);
+  assert.deepEqual(Object.keys(k0).sort(), ['light synapse', 'tone synapse']);
+  assert.notEqual(k0['tone synapse'], k0['light synapse']);
+  assert.deepEqual(keyOf(1), k0);
+  assert.deepEqual(keyOf(2), k0);
+});
+
+test('6-4: short row names, the same names on the scope windows', () => {
+  const l = lv('6-4');
+  const d = describeTargets(l, 0, l.reference, runTest(l, l.tests[0], l.reference));
+  const judgedShort = d.rows.filter((r) => !/^Brake/.test(r.short || '')).map((r) => r.short);
+  assert.deepEqual(judgedShort, ['Baseline', 'Early rise', 'Tolerance', 'Withdrawal', 'Recovery']);
+  const names = d.marks.filter((m) => m.kind === 'window' && m.status !== 'context').map((m) => m.name);
+  assert.deepEqual(names, judgedShort);
+  for (const m of d.marks.filter((z) => z.name && z.status !== 'context')) assert.equal(m.crit, d.rows.find((r) => r.label === m.rows[0]).target);
+});

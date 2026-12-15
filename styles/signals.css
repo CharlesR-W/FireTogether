@@ -29,6 +29,14 @@
 .sig .swatch { display: inline-block; flex: none; width: 1.2em; height: .8em; background: #163632; border: 1px dashed var(--mint); }
 .sig .swatch.silent { background: repeating-linear-gradient(45deg, transparent 0 3px, var(--line) 3px 4.4px); border-color: var(--muted); }
 .sig .swatch.miss { background: #442828; border: 1px solid var(--fail); }
+.sig .swatch.window { background: #84efd014; border: 1px solid #84efd066; }
+
+/* an authored excerpt of a longer run: switch to the whole of it and back */
+.sig-zoom { display: flex; align-items: center; flex: none; margin-right: .6em; border: 1px solid var(--line); border-radius: 99px; overflow: hidden; }
+.sig-zoom[hidden] { display: none; }
+.sig-zoom .tbtn { border: 0; border-radius: 0; font: 600 var(--tiny) var(--sans); padding: .2em .7em; min-height: 0; height: auto; color: var(--muted); background: none; }
+.sig-zoom .tbtn.chosen { color: var(--scope); background: var(--mint); }
+.sig-zoom .tbtn:not(.chosen):hover { color: var(--ink); background: #ffffff0c; }
 
 .sig-transport { display: flex; align-items: center; gap: 2px; flex: none; }
 .sig-transport .tbtn:disabled { opacity: .4; cursor: default; }
@@ -47,6 +55,15 @@
 .sig-lanes.more-below { mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), #0003); }
 .sig-lanes.more-above { mask-image: linear-gradient(to top, #000 calc(100% - 22px), #0003); }
 .sig-lanes.more-above.more-below { mask-image: linear-gradient(to bottom, #0003, #000 22px, #000 calc(100% - 22px), #0003); }
+/* the lanes a check scores stay pinned at the top; the others scroll under them */
+.sig-pin { position: sticky; top: 0; z-index: 1; background: var(--scope); box-shadow: 0 1px 0 var(--line); }
+.sig-pin > svg { display: block; }
+.sig-lanes.pinned.more-above { mask-image: linear-gradient(to bottom, #000 var(--pin), #0003 var(--pin), #000 calc(var(--pin) + 22px)); }
+.sig-lanes.pinned.more-above.more-below { mask-image: linear-gradient(to bottom, #000 var(--pin), #0003 var(--pin), #000 calc(var(--pin) + 22px), #000 calc(100% - 22px), #0003); }
+/* the training before the test: hover or step through its recorded weights */
+.sig-train { position: absolute; top: 0; bottom: 2.1em; z-index: 2; cursor: col-resize; }
+.sig-train[hidden] { display: none; }
+.sig-train:focus-visible { outline: 1px dashed var(--mint); outline-offset: -1px; }
 .sig-more { all: unset; box-sizing: border-box; position: absolute; left: calc(var(--g) - .45em); bottom: .25em; z-index: 4; cursor: pointer;
   font: 600 var(--tiny) var(--sans); color: var(--mint); background: var(--scope); border: 1px solid var(--line); border-radius: 99px; padding: .15em .7em; }
 .sig-more:hover { background: var(--raised); }
@@ -71,6 +88,19 @@
 .sig svg text.unit { fill: var(--muted); }
 .sig.hovering svg text.scale { visibility: hidden; }
 .sig.hovering svg text.hv { visibility: visible; }
+.sig.hovering svg text.scale.aside { visibility: visible; }
+.sig.hovering svg text.mean, .sig.hovering svg path.mean { visibility: hidden; }
+.sig svg text.unitno.scored { font-size: 12px; fill: var(--sub); }
+.sig svg text.mk.crit { font-weight: 600; }
+.sig svg text.mk.wname { font-weight: 600; }
+.sig svg text.mk.mean { font-size: 12px; font-weight: 600; }
+/* a result row in the brief is hovered, focused or open: its windows light up */
+.sig svg .tgt { transition: stroke-width .12s, stroke-opacity .12s; }
+.sig svg .tgt.hl { stroke-width: 2.4px; stroke-opacity: 1; stroke-dasharray: none; }
+.sig svg text.hl { fill: var(--ink); }
+.sig.row-lit svg .tgt:not(.hl) { stroke-opacity: .45; }
+/* the colour key of a result row, matching its trace on the scope */
+.readings .rd .rd-key { display: inline-block; width: .8em; height: .8em; border-radius: 2px; margin-right: .45em; vertical-align: -.05em; }
 
 .sig-area { position: absolute; top: 0; bottom: 0; touch-action: none; z-index: 2; }
 .sig-area[role] { cursor: ew-resize; }
@@ -102,8 +132,9 @@
 @media (max-height: 619px), (max-width: 1149px) {
   .sig-strip { padding: 0 12px; gap: 0; }
   .sig .light { padding: 0 7px; }
-  .sig-key { display: none; }
-  .sig.idle .sig-key { display: flex; }
+  .sig-key { margin-left: .8em; gap: .8em; }
+  .sig-zoom { margin-right: .3em; }
+  .sig-train { bottom: 24px; }
   .sig-time { min-width: 6.6em; }
   .sig-axisbox { height: 24px; font-size: 12px; }
   .sig-needle, .sig-guide { bottom: 24px; font-size: 12px; }

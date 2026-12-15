@@ -6,7 +6,8 @@
 // ctx: parts(), build(), selection(), isScoped?(id), finalWeights?(),
 //      level? (object or function), canWire?(from, to) -> null | reason,
 //      onNodeClick(id) (inspect), onEdgeClick(id), onBlank(), onMove(id, x, y),
-//      onWire(fromId, toId, clientXY), onRefuse?(text), onTool?(tool), afterRender?()
+//      onWire(fromId, toId, clientXY), onRefuse?(text), onTool?(tool), afterRender?(),
+//      onGesture?() (a press or tool change begins), steadySources?() -> Set of ids lit steadily in playback
 // Returns { svg, render, toCanvas, toClient, showGhost, cancel, setTool, getTool, paintAt, destroy }.
 import { s, clear } from './dom.js';
 import { C, glyph, role, roleColour, receptorColour, receptorRole, tinyName, shortName, nodeLabels } from './theme.js';
@@ -59,9 +60,11 @@ export function createCanvas(host, ctx) {
   function setTool(t) {
     if (t !== 'wire' && t !== 'move') return;
     cancel();
+    const changed = t !== getTool();
     tool = t;
     svg.classList.toggle('tool-move', t === 'move');
     svg.classList.toggle('tool-wire', t === 'wire');
+    if (changed) { ctx.onGesture?.(); scheduleRender(); }   // the cue line follows the tool
   }
   svg.classList.add(`tool-${getTool()}`);
 
@@ -94,7 +97,7 @@ export function createCanvas(host, ctx) {
     return key.getBoundingClientRect().height + 6;
   }
 
-  function layout() {
+  function layout(extra = null) {
     const b = ctx.build(), P = parts(), m = metrics();
     const box = { w: svg.clientWidth || host.clientWidth || 700, h: svg.clientHeight || host.clientHeight || 300 };
     const bounds = contentBounds(b.nodes);
@@ -111,7 +114,7 @@ export function createCanvas(host, ctx) {
       if (n.x - xMin < span * 0.08) halfL = Math.max(halfL, w);
       if (xMax - n.x < span * 0.08) halfR = Math.max(halfR, w);
     }
-    const pads = (r) => ({ l: Math.max(r + 18, halfL + 8), r: Math.max(r + 18, halfR + 8), t: r + 10 + th, b: r + 8 + lh + keyH });
+    const pads = (r) => ({ l: Math.max(r + 18, halfL + 8), r: Math.max(r + 18, halfR + 8), t: r + 10 + th + (extra?.t || 0), b: r + 8 + lh + keyH + (extra?.b || 0) });
     let f = frozenFit || fitTransform(box, bounds, pads(R));
     // where cells sit close together on this screen, draw them a little smaller
     if (!frozenFit) {
@@ -207,10 +210,17 @@ export function createCanvas(host, ctx) {
     pending = 0;
     const focusId = svg.contains(document.activeElement) ? document.activeElement.closest?.('g.node')?.dataset.id : null;
     clear(gEdges); clear(gNodes); clear(gLabels); clear(gOver); measurer = null;
-    const L = layout();
+    let L = layout();
+    let edges = edgeLayout(L);
+    // wires that bow out past the top or bottom (a short, wide box): fit again with room for them
+    if (!frozenFit && edges.length) {
+      let y0 = Infinity, y1 = -Infinity;
+      for (const E of edges) for (const q of E.samples) { if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
+      const over = { t: Math.max(0, 6 - y0), b: Math.max(0, y1 - (L.box.h - 6 - benchKeyHeight())) };
+      if (over.t > 1 || over.b > 1) { L = layout(over); edges = edgeLayout(L); }
+    }
     ensureMarkers(L.R);
     const sel = ctx.selection?.();
-    const edges = edgeLayout(L);
     const lights = new Map();
     for (const E of edges) {
       const isSel = sel?.kind === 'edge' && sel.id === E.e.id;
@@ -386,14 +396,35 @@ export function createCanvas(host, ctx) {
     gOver.append(el);
   }
 
+  /** The cue line for the tool in hand and the cells on the bench, shortest last; [] for none. */
+  function cueTexts(V) {
+    if (getTool() === 'move') return ['Drag a cell to move it. Click one to see its settings.', 'Drag a cell to move it.'];
+    const all = [...V.nodes.values()];
+    const targets = all.filter((N) => N.rl !== 'input');
+    // nothing to wire yet: two cells are needed, and one of them must be able to receive
+    if (all.length < 2 || !targets.length) {
+      const pal = level()?.palette || {};
+      const canAdd = (pal.cells || []).length > 0 && pal.max?.cells !== 0;
+      return canAdd ? ['Add a cell with the + button, then connect the two.', 'Add a cell, then connect them.'] : [];
+    }
+    const inputs = all.filter((N) => N.rl === 'input');
+    if (all.length === 2 && inputs.length === 1 && targets.length === 1) {
+      const a = inputs[0].name, b = targets[0].name;
+      return [`Connect ${a} to ${b}: click ${a}, then ${b}. You can also drag.`, `Connect ${a} to ${b}: click ${a}, then ${b}.`];
+    }
+    return ['Click a cell, then another, to connect them. You can also drag.', 'Click a cell, then another, to connect them.'];
+  }
+
   // one line in the free space until the first synapse is made
   function drawCue(V) {
     if (!wiringLevel()) return;
     const lv = level();
     const startIds = new Set((lv?.start?.edges || []).map((e) => e.id));
     if (V.b.edges.some((e) => !startIds.has(e.id))) return;
-    const text = 'Click a cell, then another, to connect them. You can also drag.';
     const size = V.m.large ? V.m.name : 13;
+    const texts = cueTexts(V);
+    const text = texts.find((x) => textWidth(x, 'cue', size) <= V.box.w - 16);
+    if (!text) return;
     const w = textWidth(text, 'cue', size);
     const busy = [...[...V.nodes.values()].map((N) => [N.y - N.pad, N.y + N.pad]), ...V.names.map((q) => [q.box[1], q.box[3]])].sort((a, b) => a[0] - b[0]);
     // widest empty horizontal band
@@ -482,6 +513,7 @@ export function createCanvas(host, ctx) {
 
   svg.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0 || !view || press) return;
+    ctx.onGesture?.();          // a new gesture clears an old refusal
     const p = local(ev);
     const hit = hitAt(p);
     const edgeEl = !hit ? ev.target.closest?.('g.edge') : null;
@@ -560,6 +592,11 @@ export function createCanvas(host, ctx) {
       return;
     }
     if (pr.moved) return;
+    // with a wire armed, a click lands where the lead showed it would: the same snap a drag release uses
+    if (armed) {
+      const t = snapTarget(p, armed.from, false);
+      if (t && t !== armed.from) { complete(armed.from, t); return; }
+    }
     if (pr.kind === 'edge') { disarm(); ctx.onEdgeClick(pr.id); return; }
     if (armed) { disarm(); return; }
     ctx.onBlank?.();
@@ -606,6 +643,7 @@ export function createCanvas(host, ctx) {
     if (!focused) return;
     if (k === 'Enter' || k === ' ') {
       e.preventDefault();
+      ctx.onGesture?.();
       if (getTool() === 'wire') clickWire(focused); else ctx.onNodeClick(focused);
       return;
     }
@@ -656,8 +694,17 @@ export function createCanvas(host, ctx) {
       idx = Number.isInteger(si) && result.t[si] <= t && (si + 1 >= result.t.length || result.t[si + 1] > t) ? si : lastAtOrBefore(result.t, t);
     }
     const still = reduced();
+    // independent drive: each wire carries its own train, which the result does not keep
+    // apart, so the source and its wires glow steadily instead of flashing together
+    const steady = on && !rateMode ? ctx.steadySources?.() : null;
     for (const [id, li] of view.lights) {
       if (!li.el) continue;
+      if (steady?.has(id)) {
+        setAttr(li.halo, 'opacity', 0.16, fresh);
+        if (li.pulse) { setAttr(li.pulse, 'opacity', 0, fresh); if (li.pulse.tagName === 'circle') setAttr(li.pulse, 'r', view.R + 4, fresh); }
+        for (const E of li.outs) { setAttr(E.glow, 'opacity', 0.14, fresh); setAttr(E.vis, 'stroke-opacity', 0.8, fresh); }
+        continue;
+      }
       let hot = 0, unitLevels = null;
       if (on) {
         const r = result.nodes?.[id];

@@ -71,14 +71,16 @@ export function mountLevel(root, app) {
   const action = h('div', { class: 'action' }, tally, runBtn, debriefBtn);
   const tools = h('div', { class: 'tools', role: 'toolbar', 'aria-label': 'Bench tools' },
     wireBtn, moveBtn, addBtn || drugBtn ? h('span', { class: 'sep' }) : null, addBtn, drugBtn,
-    h('span', { class: 'sep' }), undoBtn, redoBtn, more, countsTool, h('span', { class: 'spacer' }), action);
+    h('span', { class: `sep${drugBtn ? '' : ' draw'}` }), undoBtn, redoBtn, more, countsTool, h('span', { class: 'spacer' }), action);
+  // tools that only make sense with the drawing on screen (hidden while the scope is shown alone)
+  for (const el of [wireBtn, moveBtn, addBtn, tools.querySelector('.sep')]) el?.classList.add('draw');
   const bench = h('section', { class: 'bench canvas-panel', 'aria-label': 'Bench' }, tools, status, drawing);
   const instrument = h('section', { class: 'instrument scope-panel', 'aria-label': 'Scope' });
   const main = h('main', { class: 'level' }, brief, bench, instrument);
   fill(root, main);
 
   let modal = null, running = false, runTimer = null, dead = false, refCancel = () => {};
-  let railKind = null, railReturn = null, armed = null;
+  let railKind = null, railReturn = null, armed = null, expanded = false;
   const ports = () => Object.fromEntries(state.build.nodes.filter((n) => n.port).map((n) => [n.port, n.id]));
   const shown = (i) => (state.scopeShow[i] ??= resolveShow(state.build, lv.tests[i]?.scope?.show));
   // Cells the test itself puts on the scope (targets' `show`): the scope always draws these.
@@ -100,6 +102,7 @@ export function mountLevel(root, app) {
     status.className = `status ${kind}`;
     fill(status, text ? [icon(kind === 'refuse' ? 'cross' : 'hint'), h('span', null, text)] : null);
     if (text && kind === 'refuse') { status.classList.remove('shake'); void status.offsetWidth; status.classList.add('shake'); }
+    if (expanded) fitExpand();
   }
   function refuse(err) {
     if (!err) return false;
@@ -129,7 +132,17 @@ export function mountLevel(root, app) {
     canWire,
     onRefuse: (text) => setStatus(text),
     onTool: () => syncTool(),
+    onGesture: () => { if (!status.hidden) setStatus(null); },
+    steadySources,
   });
+
+  /** Inputs the viewed test drives with independent trains (one per wire): lit steadily in playback. */
+  function steadySources() {
+    const ins = lv.tests[state.viewTest]?.stimulus?.inputs;
+    if (!ins) return null;
+    const drive = (v) => (Array.isArray(v) ? v : [v]).some((sp) => sp?.kind === 'drive');
+    return new Set(state.build.nodes.filter((n) => drive(n.port && ins[n.port] != null ? ins[n.port] : ins[n.id])).map((n) => n.id));
+  }
 
   /** Why a synapse from -> to would be refused, or null if some allowed receptor passes. */
   function canWire(fromId, toId) {
@@ -335,12 +348,43 @@ export function mountLevel(root, app) {
     viewTest: () => state.viewTest, shown, running: () => running,
     clock,
     labels: () => theme.nodeLabels?.(state.build, P),
-    onExpand: (on) => main.classList.toggle('expanded', !!on),
+    onExpand: (on) => { expanded = !!on; fitExpand(); },
     onPickRow: (id) => { if (state.build.nodes.some((n) => n.id === id)) { state.selection = { kind: 'node', id }; canvas.render(); } },
     onPickTest: (i) => pickTest(i),
     view: (box, res) => loadView(lv.view).then((mod) => mod?.render(box, { level: lv, test: lv.tests[state.viewTest], result: state.stale ? null : res?.result, ports: ports() })),
   });
   const offClock = clock?.subscribe?.((frame) => { if (state.out && !state.stale) canvas.paintAt?.(result(), frame); }) || (() => {});
+
+  // ---------- expanded scope ----------
+  // Expanded, the scope takes most of the height but the drawing keeps DRAWING_MIN px.
+  // Where that would leave the scope under half the height, Expand shows the scope alone:
+  // the bench keeps its toolbar (Run, tally, Debrief) and the expand button reads Restore.
+  const DRAWING_MIN = 216;
+  function fitExpand() {
+    main.classList.toggle('expanded', expanded);
+    let only = false;
+    if (expanded) {
+      const top = bench.getBoundingClientRect().top;
+      const chrome = Math.ceil((status.hidden ? tools : status).getBoundingClientRect().bottom - top) + 4;
+      const avail = main.clientHeight, benchMin = chrome + DRAWING_MIN;
+      only = avail - benchMin < avail / 2;
+      main.style.setProperty('--bench-min', `${benchMin}px`);
+    } else main.style.removeProperty('--bench-min');
+    const was = main.classList.contains('scope-only');
+    main.classList.toggle('scope-only', only);
+    const b = instrument.querySelector('[data-act=expand]');
+    if (b) {
+      const title = !expanded ? 'Expand signals' : only ? 'Restore the circuit drawing' : 'Shrink signals';
+      b.title = title; b.setAttribute('aria-label', title);
+      b.classList.toggle('restore', only);
+      b.querySelector('.lbl')?.remove();
+      if (only) b.append(h('span', { class: 'lbl' }, 'Restore'));
+    }
+    // the drawing comes back at its new size
+    if (was && !only) requestAnimationFrame(() => { if (!dead) canvas.render(); });
+  }
+  const roMain = new ResizeObserver(() => { if (expanded) fitExpand(); });
+  roMain.observe(main);
 
   // ---------- debrief ----------
   function debrief() {
@@ -367,6 +411,8 @@ export function mountLevel(root, app) {
   function startRun() {
     if (running || dead) return;
     setStatus(null);
+    // the diagnosis shows in the brief: a parts list or inspector left open would hide it
+    if (railKind && railKind !== 'fulltest') { railReturn = null; closeRail(); }
     running = true; clock?.pause?.();
     syncToolbar(); briefView.render(); scope.render();
     const go = () => { runTimer = null; if (!dead) doRun(true); };
@@ -495,7 +541,7 @@ export function mountLevel(root, app) {
     frame: () => clock?.frame?.() ?? null,
     destroy() {
       dead = true;
-      off(); offClock(); document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDocDown); ro.disconnect();
+      off(); offClock(); document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDocDown); ro.disconnect(); roMain.disconnect();
       clearTimeout(runTimer); refCancel(); modal?.close(); scope.destroy?.(); clock?.destroy?.(); canvas.destroy?.();
     },
   };

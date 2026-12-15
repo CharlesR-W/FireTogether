@@ -8,8 +8,8 @@
 import { h, s, fill, clear } from './dom.js';
 import { C, role, roleColour, shortName, abbrName, nodeLabels } from './theme.js';
 import { DAY, popRate, decimate, maxIn, sampleAt, indexAtOrBefore, niceCeil, ticks, fmtNum, fmtSpan, timeUnit, fmtTime } from './plotkit.js';
-import { createPlayback, clampWindow } from './playback.js';
-import { planLanes, layoutLanes, drawLanes, drawAxis, WCOL } from './lanes.js';
+import { createPlayback, clampWindow, defaultWindow } from './playback.js';
+import { planLanes, layoutPinned, drawLanes, drawAxis, judgedMark, WCOL } from './lanes.js';
 import { describeTargets } from './targets.js';
 
 export { fmtNum };
@@ -319,17 +319,23 @@ export function createScope(host, ctx) {
   const timeOut = h('output', { class: 'sig-time' });
   const bExpand = ctx.onExpand ? tb('expand', 'Expand signals', 'expand') : null;
   const transport = h('div', { class: 'sig-transport' }, bRew, bPrev, bToggle, bNext, bSpeed, timeOut, bExpand);
-  const strip = h('div', { class: 'sig-strip' }, tabs, key, h('span', { class: 'spacer' }), isStatic ? null : transport);
+  // an authored excerpt of a longer run: the player can always see all of it
+  const zb = (v, text) => h('button', { class: 'tbtn', type: 'button', 'data-zoom': v, 'aria-pressed': 'false' }, text);
+  const bExcerpt = zb('excerpt', 'Excerpt'), bFull = zb('full', 'Full run');
+  const zoom = h('div', { class: 'sig-zoom', role: 'group', 'aria-label': 'Time span', hidden: true }, bExcerpt, bFull);
+  const strip = h('div', { class: 'sig-strip' }, tabs, key, h('span', { class: 'spacer' }), zoom, isStatic ? null : transport);
   const lanesEl = h('div', { class: 'sig-lanes' });
   const axisEl = h('div', { class: 'sig-axisbox' });
   const needle = h('i', { class: 'sig-needle', hidden: true });
   const guide = h('i', { class: 'sig-guide', hidden: true });
   const guideT = h('span', { class: 'sig-guidet', hidden: true });
   const area = h('div', { class: 'sig-area', tabindex: isStatic ? null : 0, role: isStatic ? null : 'slider', 'aria-label': 'Playback time' }, needle, guide, guideT);
+  // the training before the test (learning levels): inspect its recorded weight samples
+  const train = h('div', { class: 'sig-train', tabindex: 0, role: 'slider', 'aria-label': 'Training: recorded weights', hidden: true });
   const msg = h('div', { class: 'sig-msg', hidden: true });
   // more lanes than fit: a fade at the cut edge and a button that scrolls one lane on
   const more = h('button', { class: 'sig-more', type: 'button', hidden: true, title: 'Show the next lanes' }, 'More lanes ↓');
-  const main = h('div', { class: 'sig-main' }, lanesEl, axisEl, area, msg, more);
+  const main = h('div', { class: 'sig-main' }, lanesEl, axisEl, area, train, msg, more);
   const viewBox = h('div', { class: 'sig-view behaviour' });
   const body = h('div', { class: 'sig-body' }, main);
   const root = h('div', { class: `sig${isStatic ? ' static' : ''}` }, strip, body);
@@ -338,6 +344,7 @@ export function createScope(host, ctx) {
   let geo = null, built = '', frame = clock?.frame?.() || null;
   let lastOut = ctx.out?.(), lastRes = null, lastI = -1, autoplay = false;
   let viewFor = null, viewHandle = null, expanded = false, scrubbing = false, dead = false;
+  let zoomPick = null, zoomFor = -1, trainK = -1, trainPinned = false;
 
   const off = clock?.subscribe(paint);
   const ro = new ResizeObserver(() => { if (!dead) { fitTabs(); rebuild(); } });
@@ -357,6 +364,8 @@ export function createScope(host, ctx) {
     ctx.onExpand?.(expanded);
   });
 
+  for (const b of [bExcerpt, bFull]) b.addEventListener('click', () => { zoomPick = b.dataset.zoom; built = ''; rebuild(); });
+
   // -- scrub, hover, keys -----------------------------------------------------------
   const tAt = (e) => {
     const b = area.getBoundingClientRect();
@@ -364,6 +373,7 @@ export function createScope(host, ctx) {
     return geo.lo + f * (geo.hi - geo.lo);
   };
   area.addEventListener('pointerdown', (e) => {
+    if (trainPinned) { trainPinned = false; untrain(); }
     if (!geo?.r || !clock || e.button > 0) return;
     scrubbing = true;
     area.setPointerCapture?.(e.pointerId);
@@ -389,8 +399,9 @@ export function createScope(host, ctx) {
   }
   lanesEl.addEventListener('scroll', edges, { passive: true });
   more.addEventListener('click', () => {
-    const next = geo?.lanes?.find((l) => l.y1 > lanesEl.scrollTop + lanesEl.clientHeight + 1);
-    lanesEl.scrollTo({ top: next ? next.y1 - lanesEl.clientHeight + 2 : lanesEl.scrollHeight, behavior: 'smooth' });
+    const off = geo?.pinH || 0;
+    const next = geo?.rest?.find((l) => off + l.y1 > lanesEl.scrollTop + lanesEl.clientHeight + 1);
+    lanesEl.scrollTo({ top: next ? off + next.y1 - lanesEl.clientHeight + 2 : lanesEl.scrollHeight, behavior: 'smooth' });
   });
   area.addEventListener('wheel', (e) => {
     if (lanesEl.scrollHeight > lanesEl.clientHeight + 1) { lanesEl.scrollTop += e.deltaY; e.preventDefault(); }
@@ -419,9 +430,65 @@ export function createScope(host, ctx) {
     const tol = ((geo.hi - geo.lo) / Math.max(1, b.width)) * 3;
     for (const l of geo.lanes) {
       if (l.hvu && l.units) { const k = indexAtOrBefore(geo.r.t, t); l.hvu.forEach((el, u) => { el.textContent = `${fmtNum(l.units[u][k])} Hz`; }); }
+      else if (l.hvw) for (const ed of l.edges) { const el = l.hvw.get(ed.id); if (el) el.textContent = weightAt(ed, t, geo.r); }
       else l.hv.textContent = valueAt(l, t, tol, geo.r);
     }
   }
+
+  // -- the training strip: step through the weights recorded before the test --------
+  const trainTimes = () => {
+    const wl = geo?.lanes?.find((l) => l.kind === 'weights');
+    const set = new Set();
+    for (const ed of wl?.edges || []) for (const t of ed.e.wt || []) if (t <= 0) set.add(t);
+    return { wl, times: [...set].sort((a, b) => a - b) };
+  };
+  function showTrain(k) {
+    const { wl, times } = trainTimes();
+    if (!wl || !times.length) return;
+    trainK = Math.max(0, Math.min(times.length - 1, k));
+    const t = times[trainK];
+    const px = geo.d.xe(t) - (geo.L + geo.E);
+    guide.hidden = false; guideT.hidden = false;
+    guide.style.left = `${px}px`; guideT.style.left = `${px}px`;
+    guideT.textContent = `training ${trainK + 1}/${times.length}`;
+    root.classList.add('hovering');
+    for (const l of geo.lanes) {
+      if (l.hvw) for (const ed of l.edges) { const el = l.hvw.get(ed.id); if (el) el.textContent = weightAt(ed, t, geo.r); }
+      else if (l.hvu) l.hvu.forEach((el) => { el.textContent = ''; });
+      else if (l.hv) l.hv.textContent = '';
+    }
+    train.setAttribute('aria-valuenow', String(trainK + 1));
+    train.setAttribute('aria-valuetext', `Training sample ${trainK + 1} of ${times.length}: ${wl.edges.map((ed) => `${ed.short || ed.name} ${weightAt(ed, t, geo.r)}`).join(', ')}`);
+  }
+  function untrain() { if (!trainPinned) { trainK = -1; unhover(); } }
+  const trainAt = (e) => {
+    const { times } = trainTimes();
+    const b = train.getBoundingClientRect();
+    const px = e.clientX - b.left + 0;            // train starts at L
+    let best = 0, dist = Infinity;
+    times.forEach((t, k) => { const d = Math.abs(geo.d.xe(t) - geo.L - px); if (d < dist) { dist = d; best = k; } });
+    return best;
+  };
+  train.addEventListener('pointermove', (e) => { if (geo?.r && !trainPinned) showTrain(trainAt(e)); });
+  train.addEventListener('pointerdown', (e) => {
+    if (!geo?.r || e.button > 0) return;
+    const k = trainAt(e);
+    trainPinned = !(trainPinned && k === trainK);
+    showTrain(k);
+    train.focus({ preventScroll: true });
+    e.preventDefault();
+  });
+  train.addEventListener('pointerleave', untrain);
+  train.addEventListener('blur', () => { trainPinned = false; untrain(); });
+  train.addEventListener('keydown', (e) => {
+    if (!geo?.r) return;
+    const n = trainTimes().times.length;
+    const k = { ArrowRight: trainK + 1, ArrowLeft: trainK < 0 ? n - 1 : trainK - 1, Home: 0, End: n - 1 }[e.key];
+    if (e.key === 'Escape') { trainPinned = false; untrain(); return; }
+    if (k == null) return;
+    e.preventDefault(); e.stopPropagation();
+    trainPinned = true; showTrain(k);
+  });
   function unhover() {
     guide.hidden = true; guideT.hidden = true;
     root.classList.remove('hovering');
@@ -432,9 +499,9 @@ export function createScope(host, ctx) {
     frame = f;
     if (!geo?.r || !clock || dead) return;
     const t = Math.max(geo.lo, Math.min(geo.hi, f.t));
-    geo.d.clip.setAttribute('width', geo.d.x(t).toFixed(1));
+    for (const c of geo.d.clips) c.setAttribute('width', geo.d.x(t).toFixed(1));
     for (const rv of geo.d.reveal) {
-      const on = t >= rv[1] - 1e-6;
+      const on = (t >= rv[1] - 1e-6) !== !!rv[3];
       if (rv[2] !== on) { rv[2] = on; rv[0].style.visibility = on ? '' : 'hidden'; }
     }
     needle.style.left = `${((t - geo.lo) / (geo.hi - geo.lo || 1)) * 100}%`;
@@ -497,11 +564,27 @@ export function createScope(host, ctx) {
     let show = (ctx.shown?.(i) || resolveShow(build, tst?.scope?.show)).slice();
     for (const id of tg.show || []) if (!show.includes(id)) show.push(id);
     show = show.filter((id) => build.nodes.some((n) => n.id === id) || r?.nodes?.[id]);
-    const [lo, hi] = r ? clampWindow(r, tst?.scope?.window) : windowOf(tst, null);
+    // the window: the authored excerpt unless it hides what the check measures (or the player chose)
+    if (zoomFor !== i) { zoomFor = i; zoomPick = null; }
+    const full = r ? clampWindow(r, null) : windowOf({ stimulus: tst?.stimulus }, null);
+    const events = [], spans = [], touch = [];
+    for (const m of tg.marks) {
+      const pt = m.from === m.to;
+      if (m.kind === 'stimulus') { if (pt) events.push(m.from); else touch.push([m.from, m.to]); }
+      else if (!(m.kind === 'bound' && m.status === 'context')) { if (pt) events.push(m.from); else spans.push([m.from, m.to]); }
+    }
+    if (r) for (const id of show) {
+      const nd = build.nodes.find((n) => n.id === id);
+      if (nd && role(ctx.parts, nd.type, nd.opts) === 'input') continue;
+      for (const t of r.nodes?.[id]?.spikes || []) events.push(t);
+    }
+    const win = defaultWindow({ full, want: tst?.scope?.window, events, spans, touch, pick: zoomPick });
+    const [lo, hi] = win.window;
     const running = !!ctx.running?.();
     const k = [idOf(r), idOf(build), i, lo, hi, W, Hv, show.join(','), [...labels.values()].join(','), running, errors].join('|');
     if (k === built) return;
     built = k;
+    drawZoom(win, full, !!(r?.tDays || tst?.stimulus?.days));
 
     const em = parseFloat(getComputedStyle(lanesEl).fontSize) || 13;
     const compact = innerWidth < 1150 || innerHeight < 620;
@@ -517,19 +600,29 @@ export function createScope(host, ctx) {
     const longest = Math.max(0, ...plan.lanes.map((l) => String(l.name).replace(/\s*\(.*\)\s*$/, '').length));
     L = Math.round(Math.max(L, Math.min(L * 1.45, padL + 8 + longest * labEm * 0.55)));
     const E = plan.tmin < 0 ? Math.round(Math.max(56, Math.min(130, (W - L - R) * 0.15))) : 0;
-    const lay = layoutLanes(plan.lanes, Hv - T);
-    const H = lay.scroll ? Math.ceil(T + lay.height + 2) : Hv;
-    const prompt = !r && !running && !errors ? promptFor(mode, lay.use) : null;
-    let d;
+    // lanes that do not fit scroll; the lanes a check scores stay pinned above them
+    const lay = layoutPinned(plan.lanes, Hv - T);
+    const pinH = lay.pin ? Math.ceil(T + lay.pin.height) : 0;
+    const restLay = lay.rest;
+    const H = lay.pin ? (restLay.scroll ? Math.ceil(restLay.height + 2) : Hv - pinH) : restLay.scroll ? Math.ceil(T + restLay.height + 2) : Hv;
+    const allUse = [...(lay.pin?.use || []), ...restLay.use];
+    const prompt = !r && !running && !errors ? promptFor(mode, allUse) : null;
+    const liveOn = !!clock && !!r;
+    const base = { W, L, R, E, lo, hi, tmin: plan.tmin, result: r, marks: tg.marks, em, padL, live: liveOn, days, labEm };
+    let d, dp = null;
     try {
-      d = drawLanes({ use: lay.use, W, H, T, L, R, E, lo, hi, tmin: plan.tmin, result: r, marks: tg.marks, uid, prompt, em, padL, live: !!clock && !!r, days, labEm });
+      if (lay.pin) dp = drawLanes({ ...base, use: lay.pin.use, H: pinH, T, uid, prompt, zoneText: false });
+      d = drawLanes({ ...base, use: restLay.use, H, T: lay.pin ? 0 : T, uid: lay.pin ? `${uid}b` : uid, prompt: lay.pin ? null : prompt, bandText: !lay.pin });
     } catch (e) {
       console.error(e);
       fill(lanesEl, h('div', { class: 'sig-empty' }, `The scope could not draw this result (${e.message}).`));
       geo = null; return;
     }
-    fill(lanesEl, d.svg);
-    lanesEl.classList.toggle('scroll', lay.scroll);
+    if (dp) fill(lanesEl, h('div', { class: 'sig-pin', style: { height: `${pinH}px` } }, dp.svg), d.svg);
+    else fill(lanesEl, d.svg);
+    lanesEl.classList.toggle('scroll', restLay.scroll);
+    lanesEl.classList.toggle('pinned', !!dp);
+    lanesEl.style.setProperty('--pin', `${pinH}px`);
     fill(axisEl, drawAxis({ W, H: axisEl.clientHeight || 24, L, R, E, lo, hi, days, em }));
     lanesEl.scrollTop = Math.min(lanesEl.scrollTop, Math.max(0, lanesEl.scrollHeight - lanesEl.clientHeight));
     edges();
@@ -537,8 +630,13 @@ export function createScope(host, ctx) {
     area.style.right = `${main.clientWidth - W + R}px`;
     area.setAttribute('aria-valuemin', String(lo)); area.setAttribute('aria-valuemax', String(hi));
     drawKey(tg.marks, r);
-    geo = { r, lo, hi, d, lanes: lay.use, unit: timeUnit(lo, hi, days), i };
+    geo = { r, lo, hi, L, E, pinH, rest: restLay.use, lanes: allUse, unit: timeUnit(lo, hi, days), i,
+      d: { x: d.x, xe: d.xe, clips: [dp?.clip, d.clip].filter(Boolean), reveal: [...(dp?.reveal || []), ...d.reveal] } };
     unhover();
+    trainPinned = false; trainK = -1;
+    train.hidden = !(r && E > 0 && allUse.some((l) => l.kind === 'weights' && l.edges.length));
+    train.style.left = `${L}px`; train.style.width = `${Math.max(0, E - 8)}px`;
+    syncRows();
 
     const live = !!clock && !!r;
     needle.hidden = !live;
@@ -574,21 +672,62 @@ export function createScope(host, ctx) {
     fitTabs();
   }
 
-  // too many tests for the strip: first drop the key, then shorten the other tabs to numbers
+  // too many tests for the strip: first shorten the other tabs to numbers, then drop the key
   function fitTabs() {
-    const over = () => tabs.scrollWidth > tabs.clientWidth + 1;
+    const over = () => tabs.scrollWidth > tabs.clientWidth + 1 || key.scrollWidth > key.clientWidth + 1;
     tabs.classList.remove('numbered'); key.hidden = false;
-    if (over()) key.hidden = true;
     if (over()) tabs.classList.add('numbered');
+    if (over()) key.hidden = true;
   }
 
+  /** The key states what each kind of mark asks for: the check's own criterion where there is one. */
   function drawKey(marks, r) {
-    const items = [];
-    const reply = marks.find((m) => m.kind === 'reply' && m.status !== 'extra'), quiet = marks.find((m) => m.kind === 'silent');
-    if (reply) items.push(h('span', null, h('i', { class: 'swatch reply' }), reply.label?.includes('·') ? cap(reply.label) : 'Should fire'));
-    if (quiet) items.push(h('span', null, h('i', { class: 'swatch silent' }), 'Should stay quiet'));
-    if (r && marks.some((m) => m.status === 'miss' || m.status === 'extra')) items.push(h('span', null, h('i', { class: 'swatch miss' }), 'Missed'));
-    fill(key, ...items);
+    const items = [], seen = new Set();
+    const add = (cls, text) => { if (!seen.has(text)) { seen.add(text); items.push(h('span', null, h('i', { class: `swatch ${cls}` }), text)); } };
+    for (const m of marks) {
+      if (!judgedMark(m) || (m.kind === 'bound' && !m.crit)) continue;
+      const cls = m.kind === 'silent' ? 'silent' : m.kind === 'reply' ? 'reply' : 'window';
+      if (m.kind === 'window' && m.name) continue;  // named windows (6-4): their rows in the brief give the targets
+      add(cls, m.crit || (m.kind === 'reply' ? 'Should fire' : m.kind === 'silent' ? 'Should stay quiet' : cap(m.label || 'Measured')));
+    }
+    if (marks.some((m) => m.kind === 'window' && m.name && judgedMark(m))) add('window', 'Judged windows');
+    if (r && marks.some((m) => m.status === 'miss' || m.status === 'extra')) add('miss', 'Missed');
+    fill(key, ...items.slice(0, 4));
+  }
+
+  function drawZoom(win, full, days) {
+    zoom.hidden = !win.excerpt;
+    if (!win.excerpt) return;
+    const span = ([a, b]) => { const u = timeUnit(a, b, days); return `${fmtTime(a, u)} to ${fmtTime(b, u)}`; };
+    bExcerpt.setAttribute('aria-pressed', String(win.view === 'excerpt'));
+    bFull.setAttribute('aria-pressed', String(win.view === 'full'));
+    bExcerpt.classList.toggle('chosen', win.view === 'excerpt');
+    bFull.classList.toggle('chosen', win.view === 'full');
+    bExcerpt.title = `The part of the run chosen for this test: ${span(win.excerpt)}${win.hidden ? '. It leaves out some of what was recorded.' : ''}`;
+    bFull.title = `The whole run: ${span(full)}`;
+  }
+
+  // -- the brief's result rows: hovering, focusing or opening one lights its windows ----
+  let hlHover = null, hlFocus = null;
+  const rowOf = (e) => e.target?.closest?.('.rd[data-label]')?.dataset.label || null;
+  const onOver = (e) => { const v = rowOf(e); if (v !== hlHover) { hlHover = v; syncRows(); } };
+  const onFocusIn = (e) => { hlFocus = rowOf(e); syncRows(); };
+  const onFocusOut = () => { hlFocus = null; syncRows(); };
+  const onClick = () => requestAnimationFrame(() => { if (!dead) syncRows(); });
+  document.addEventListener('pointerover', onOver);
+  document.addEventListener('focusin', onFocusIn);
+  document.addEventListener('focusout', onFocusOut);
+  document.addEventListener('click', onClick);
+  function syncRows() {
+    const on = new Set([hlHover, hlFocus].filter(Boolean));
+    for (const el of document.querySelectorAll('.results .rd.open[data-label]')) on.add(el.dataset.label);
+    let any = false;
+    for (const el of lanesEl.querySelectorAll('[data-row]')) {
+      const hit = on.size > 0 && el.getAttribute('data-row').split('|').some((x) => on.has(x));
+      el.classList.toggle('hl', hit);
+      any ||= hit;
+    }
+    root.classList.toggle('row-lit', any);
   }
 
   function play() {
@@ -600,6 +739,10 @@ export function createScope(host, ctx) {
   function destroy() {
     dead = true;
     off?.(); ro.disconnect();
+    document.removeEventListener('pointerover', onOver);
+    document.removeEventListener('focusin', onFocusIn);
+    document.removeEventListener('focusout', onFocusOut);
+    document.removeEventListener('click', onClick);
     try { viewBox._stop?.(); viewHandle?.stop?.(); } catch (e) { console.error(e); }
     if (own) clock.destroy();
   }
@@ -614,6 +757,14 @@ function promptFor(mode, lanes) {
     return 'Run the tests to see the voltages.';
   }
   return mode === 'rate' ? 'Run the tests to see the rates.' : 'Run the tests to see the spikes.';
+}
+
+/** A learning synapse's weight at time t (the last sample at or before it). */
+function weightAt(ed, t, r) {
+  const wt = ed.e.wt || r.t, w = ed.e.w;
+  if (!w?.length || !wt?.length) return '';
+  const k = indexAtOrBefore(wt, t);
+  return fmtNum(w[Math.max(0, Math.min(w.length - 1, k))]);
 }
 
 /** What a lane reads at time t, for the hover guide. */

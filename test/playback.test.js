@@ -1,7 +1,7 @@
 // The playback clock in Node, with a fake time source and frame scheduler.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPlayback, sweepSeconds, clampWindow, spikeEvents, SPEEDS } from '../src/ui/playback.js';
+import { createPlayback, sweepSeconds, clampWindow, spikeEvents, SPEEDS, defaultWindow } from '../src/ui/playback.js';
 
 function rig({ reduced = false } = {}) {
   let ms = 0, queue = [], id = 0;
@@ -153,4 +153,26 @@ test('destroy stops the loop and the listeners', () => {
   assert.equal(r.listeners.visibilitychange, undefined);
   r.clock.play();
   assert.equal(r.pending(), 0);
+});
+
+test('defaultWindow: the authored excerpt only while it hides nothing that matters', () => {
+  const full = [0, 1100];
+  // no excerpt authored, or the excerpt is the whole run: full, no control
+  assert.deepEqual(defaultWindow({ full, want: null }), { window: full, excerpt: null, hidden: 0, view: 'full' });
+  assert.equal(defaultWindow({ full, want: [0, 2000] }).excerpt, null);
+  // an excerpt that hides nothing opens as the excerpt; the whole run is one click away
+  const quiet = defaultWindow({ full, want: [0, 400], events: [50, 390], spans: [[100, 300]], touch: [[0, 1100]] });
+  assert.deepEqual([quiet.window, quiet.excerpt, quiet.hidden, quiet.view], [[0, 400], [0, 400], 0, 'excerpt']);
+  assert.deepEqual(defaultWindow({ full, want: [0, 400], pick: 'full' }).window, full);
+  // a spike after the excerpt (2-3's steady cell at 1052 ms) opens the whole run
+  const late = defaultWindow({ full, want: [0, 400], events: [50, 1051.9] });
+  assert.deepEqual([late.window, late.hidden, late.view], [full, 1, 'full']);
+  assert.deepEqual(defaultWindow({ full, want: [0, 400], events: [1051.9], pick: 'excerpt' }).window, [0, 400]);
+  // a scored stretch cut by the excerpt (3-4 scores 200–1000 ms) opens the whole run
+  assert.equal(defaultWindow({ full: [0, 1000], want: [200, 600], spans: [[200, 1000]] }).view, 'full');
+  // an input that is on only outside the excerpt counts; one that overlaps it does not
+  assert.equal(defaultWindow({ full, want: [0, 400], touch: [[600, 800]] }).view, 'full');
+  assert.equal(defaultWindow({ full, want: [0, 400], touch: [[300, 800]] }).view, 'excerpt');
+  // events outside the recorded run are ignored
+  assert.equal(defaultWindow({ full, want: [0, 400], events: [1500] }).view, 'excerpt');
 });

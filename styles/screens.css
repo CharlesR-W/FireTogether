@@ -164,6 +164,11 @@ select.blank option { color: var(--ink); background: var(--bench); }
 .exp-row { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: var(--s3); }
 .exp-plot { position: relative; min-width: 0; min-height: 0; background: var(--scope); border-radius: 4px; }
 .exp-plot > svg { position: absolute; inset: 0; display: block; }
+/* axes, scales and row names: legible on the dark plot; signal colours stay as drawn */
+.exp-plot svg text { font: 12px var(--mono); }
+.exp-plot svg text:not([fill]) { fill: var(--muted); }
+.exp-plot svg text.zone { fill: var(--mint); fill-opacity: .8; }
+.exp-plot svg text.dimmer { fill-opacity: .7; }
 .exp-plot .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: var(--s3); color: var(--muted); font-size: var(--sm); }
 .exp-panel .readouts { min-height: 0; overflow-y: auto; border-left: var(--seam); padding: 2px 0 0 var(--s3); display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin; }
 .exp-panel .readouts:empty { border-color: transparent; }

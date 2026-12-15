@@ -75,3 +75,15 @@ export function popRate(trains, t0, t1, ncells, N = 300) {
   }
   return { tt, rr, max: niceCeil(Math.max(max, 1)) };
 }
+
+/** Colours of learning-synapse weight traces. */
+export const WCOL = ['#ffd23f', '#4cd07d', '#ff7ab6', '#5ee0e0', '#ff9a3c', '#c9a0ff', '#8fb8ff', '#e3e8ef'];
+/**
+ * One colour per learning synapse, by its place among the build's learning synapses,
+ * so a synapse keeps its colour across tests and runs. edge id -> colour.
+ */
+export function weightColours(build) {
+  const out = new Map();
+  (build?.edges || []).filter((e) => e.rule && e.rule !== 'none').forEach((e, k) => out.set(e.id, WCOL[k % WCOL.length]));
+  return out;
+}

@@ -30,6 +30,36 @@ export function clampWindow(result, want) {
   return hi > lo ? [lo, hi] : full;
 }
 
+/**
+ * The window a test opens on. An authored excerpt is kept only while it hides
+ * nothing that matters: a recorded output spike, a planned input event or a
+ * stretch a check scores. Otherwise the whole run shows.
+ *   full:    [0, duration]
+ *   want:    the authored window (test.scope.window), or null
+ *   events:  times that must be in view (output spikes, input spikes)
+ *   spans:   [from, to] stretches that must be in view whole (scored windows)
+ *   touch:   [from, to] stretches of which some part must be in view (an input that is on)
+ *   pick:    'excerpt' | 'full' | null (the player's choice; null = automatic)
+ * -> { window, excerpt (null when the authored window is the whole run), hidden, view }
+ *    hidden: how many events and spans the excerpt leaves out; view: 'excerpt' | 'full'
+ */
+export function defaultWindow({ full, want, events = [], spans = [], touch = [], pick = null }) {
+  const [f0, f1] = full;
+  let excerpt = null;
+  if (want && want[1] > want[0]) {
+    const a = Math.max(f0, want[0]), b = Math.min(f1, want[1]);
+    if (b > a && (a > f0 + EPS || b < f1 - EPS)) excerpt = [a, b];
+  }
+  if (!excerpt) return { window: [f0, f1], excerpt: null, hidden: 0, view: 'full' };
+  const [a, b] = excerpt;
+  let hidden = 0;
+  for (const t of events) if (t >= f0 && t <= f1 && (t < a - EPS || t > b + EPS)) hidden++;
+  for (const [s, e] of spans) if (Math.max(s, f0) < a - EPS || Math.min(e, f1) > b + EPS) hidden++;
+  for (const [s, e] of touch) if (e > f0 && s < f1 && (e <= a + EPS || s >= b - EPS)) hidden++;
+  const view = pick || (hidden ? 'full' : 'excerpt');
+  return { window: view === 'full' ? [f0, f1] : excerpt, excerpt, hidden, view };
+}
+
 /** Sorted unique spike times of the given nodes inside [lo, hi]. */
 export function spikeEvents(result, ids, lo = -Infinity, hi = Infinity) {
   const all = [];

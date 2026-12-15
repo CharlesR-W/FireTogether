@@ -137,20 +137,49 @@ export function renderBrief(col, ctx) {
     return table(rows, { results: withResults, open: openRow, onToggle: (label) => {
       openRow = openRow === label ? null : label;
       drawResults();
+      const btn = [...results.querySelectorAll('.rd.more')].find((b) => b.dataset.label === label);
+      btn?.focus({ preventScroll: true });
+      // an opened row shows its explanation whole
+      if (btn && openRow === label) bringIntoView(btn.closest('.rdw'), [btn.closest('.rdw')]);
       edges();
-      [...results.querySelectorAll('.rd.more')].find((b) => b.dataset.label === label)?.focus();
     } });
   }
 
-  /** Bring the results into view inside the brief (never scrolls the page). */
-  function revealResults() {
-    const first = results.querySelector('.verdict.fail, .rd.bad') || results;
-    const b = body.getBoundingClientRect(), r = first.getBoundingClientRect(), top = results.getBoundingClientRect().top;
-    if (r.bottom <= b.bottom && top >= b.top) return;
-    // line the results up with the top of the scroll area, so no half-cut line shows above them
-    const pad = parseFloat(getComputedStyle(body).paddingTop) || 0;
-    body.scrollTop += top - b.top - pad;
+  /**
+   * Scroll the brief (never the page) so that `el` shows whole, and the stretch from
+   * the first of `froms` that fits down to it, starting at that element's top so no
+   * half-cut line shows above; if `el` is taller than the view, its top shows.
+   */
+  function bringIntoView(el, froms = []) {
+    if (!el) return;
+    const b = body.getBoundingClientRect(), cs = getComputedStyle(body);
+    const v0 = b.top + (parseFloat(cs.paddingTop) || 0), v1 = b.bottom - (parseFloat(cs.paddingBottom) || 0);
+    const r = el.getBoundingClientRect();
+    let d = Math.max(0, r.bottom - v1);          // the end of the row's explanation shows
+    d = Math.min(d, r.top - v0);                 // without pushing the row's own top out
+    let cut = false;   // an earlier (higher) element would show cut off at the top
+    for (const from of froms) {
+      if (!from) continue;
+      const top = from.getBoundingClientRect().top;
+      if (top - d >= v0) { if (cut) d = top - v0; break; }       // in view: start cleanly at it
+      if (r.bottom - (top - v0) <= v1) { d = top - v0; break; }   // the stretch fits: start at its top
+      cut = true;
+    }
+    if (Math.abs(d) < 1) return;
+    // land on the top of a block, so the brief never opens on a half-cut line
+    if (d > 0) {
+      const tops = [...body.querySelectorAll(':scope > *, .results > *, .rdw')]
+        .map((x) => x.getBoundingClientRect().top - v0).filter((t) => t >= d - 1 && t <= r.top - v0 + 1);
+      if (tops.length) d = Math.min(...tops);
+    }
+    body.scrollTop += d;
     edges();
+  }
+
+  /** Bring the results, down to the first miss and its explanation, into view inside the brief. */
+  function revealResults() {
+    const bad = results.querySelector('.rd.bad')?.closest('.rdw') || results.querySelector('.verdict.fail') || results;
+    bringIntoView(bad, [results, results.querySelector('.verdict.fail'), bad]);
   }
 
   render();
@@ -210,7 +239,7 @@ function table(rows, opts = {}) {
     const long = tgt.length > 13 || (withResults && (val.length > 14 || tgt.length + val.length > 17));
     const line = h(btn ? 'button' : 'div', { class: `rd${state}${open ? ' open' : ''}${long ? ' long' : ''}${btn ? ' more' : ''}`,
       type: btn ? 'button' : null, 'aria-expanded': btn ? String(open) : null, 'data-label': r.label, title: btn && !open ? 'Show what this measures' : null },
-      h('span', { class: 'm' }, shown(r)),
+      h('span', { class: 'm' }, r.colour ? h('i', { class: 'rd-key', 'aria-hidden': 'true', style: { background: r.colour } }) : null, shown(r)),
       hasTarget ? h('span', { class: 't' }, keepUnits(tgt)) : null,
       withResults ? h('span', { class: 'v' }, keepUnits(val)) : null,
       withResults ? h('span', { class: 'mk', 'aria-label': r.ok === false ? 'missed' : r.ok === true ? 'met' : '' }, r.ok === false ? icon('cross') : r.ok === true ? icon('check') : null) : null);
