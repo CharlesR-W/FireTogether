@@ -3,7 +3,7 @@
 //   localStorage['firetogether.v1'] = {
 //     version: 1,
 //     levels: { [id]: { solved, best: {cells, edges, energy} | null, build, attempts: [] } },
-//     notebook: { [stmtId]: true },
+//     notebook: { [stmtId | experimentId]: true },
 //     settings: {}
 //   }
 //
@@ -111,4 +111,9 @@ export function bestOf(a, b) {
 }
 
 export function completeStatement(save, stmtId) { save.notebook[stmtId] = true; }
+/** An experiment observed: it joins the notebook either way; the prediction is kept on the level. */
+export function recordExperiment(save, levelId, expId, { picked = null, right = false } = {}) {
+  save.notebook[expId] = true;
+  levelRec(save, levelId).experiment = { id: expId, picked: num(picked), right: right === true };
+}
 export const isSolved = (save, id) => save.levels[id]?.solved === true;

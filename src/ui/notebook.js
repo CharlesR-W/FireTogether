@@ -1,9 +1,9 @@
-// Notebook screen: completed statements by chapter, the parts encyclopaedia,
+// Notebook screen: completed statements and observed experiments by chapter, the parts encyclopaedia,
 // and flashcard export (a tick list chooses what goes in).
 import { h, fill } from './dom.js';
 import { partCard } from './partcard.js';
 import { filledStatement } from './debrief.js';
-import { makeCards, toTSV } from '../game/cards.js';
+import { makeCards, toTSV, entriesOf } from '../game/cards.js';
 import { levelStatus } from './progress.js';
 
 const KIND_ORDER = [['cell', 'Cells'], ['receptor', 'Receptors'], ['channel', 'Channels'], ['rule', 'Plasticity rules'], ['population', 'Populations'], ['modulator', 'Modulators'], ['drug', 'Drugs']];
@@ -21,6 +21,15 @@ export function seenParts(chapters, status, parts) {
   return [...ids].filter((id) => parts[id]);
 }
 
+/** An observed experiment: what was changed, what happened, and what you predicted. */
+function experimentEntry(exp, rec) {
+  const said = rec && rec.picked != null ? exp.options?.[rec.picked] : null;
+  return h('span', null,
+    h('span', { class: 'tag' }, 'experiment'), ' ',
+    String(exp.question).replace(/…$/, '').trim(), ' ', h('mark', null, exp.options?.[exp.answer] ?? ''), '.',
+    said != null ? h('span', { class: `said ${rec.right ? 'ok' : ''}` }, rec.right ? ' You predicted it.' : ` You predicted “${said}”.`) : null);
+}
+
 export function mountNotebook(root, app) {
   const { chapters, parts } = app.state.src;
   const nb = app.state.save.notebook;
@@ -30,20 +39,21 @@ export function mountNotebook(root, app) {
   const stmtCol = h('section', { class: 'panel nb-stmts scroll' }, h('h3', null, 'Statements'));
   let any = false;
   for (const c of chapters) {
-    const done = (c.levels || []).flatMap((l) => (l.notebook || []).filter((st) => nb[st.id]).map((st) => ({ st, l })));
+    const done = (c.levels || []).flatMap((l) => entriesOf(l).filter((e) => nb[e.id]).map((e) => ({ e, l })));
     if (!done.length) continue;
     any = true;
     stmtCol.append(h('div', { class: 'nb-ch' }, `Chapter ${c.chapter.n}${c.chapter.title ? ' · ' + c.chapter.title : ''}`));
-    for (const { st, l } of done) {
-      const box = h('input', { type: 'checkbox', checked: !excluded.has(st.id), title: 'Include in flashcard export' });
+    for (const { e, l } of done) {
+      const box = h('input', { type: 'checkbox', checked: !excluded.has(e.id), title: 'Include in flashcard export' });
       box.addEventListener('change', () => {
-        box.checked ? excluded.delete(st.id) : excluded.add(st.id);
+        box.checked ? excluded.delete(e.id) : excluded.add(e.id);
         app.state.save.settings.exportExclude = [...excluded]; app.persist(); count();
       });
-      stmtCol.append(h('label', { class: 'nb-st' }, box, h('span', null, filledStatement(st), h('span', { class: 'from mono' }, ` ${l.id}`))));
+      stmtCol.append(h('label', { class: `nb-st${e.kind === 'experiment' ? ' exp' : ''}` }, box,
+        h('span', null, e.kind === 'experiment' ? experimentEntry(e.exp, app.state.save.levels[l.id]?.experiment) : filledStatement(e.st), h('span', { class: 'from mono' }, ` ${l.id}`))));
     }
   }
-  if (!any) stmtCol.append(h('p', { class: 'dim' }, 'Nothing yet. Solve a level and complete its debrief; the statements land here.'));
+  if (!any) stmtCol.append(h('p', { class: 'dim' }, 'Nothing yet. Solve a level and complete its debrief; the statements and experiments land here.'));
 
   const enc = h('section', { class: 'panel nb-parts scroll' }, h('h3', null, 'Parts encyclopaedia'));
   const seen = seenParts(chapters, status, parts);

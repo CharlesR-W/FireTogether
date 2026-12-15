@@ -1,8 +1,9 @@
 // Headless click-through of the interface. For every level: open it with the
 // reference build, run the tests, require a pass, no console errors and no page
-// scroll; screenshot. Then the map and notebook at two sizes, and one real
-// mouse-driven build on the proof level (place a cell, draw a synapse, choose a
-// receptor, run).
+// scroll; screenshot; walk the debrief (the experiment, if the level has one,
+// then the statements). Then the map and notebook at two sizes, a stale save,
+// and one real mouse-driven build on the proof level (place a cell, draw a
+// synapse, choose a receptor, run).
 //
 // usage: node scripts/ui-check.mjs [--mock | --dev] [--only 3-4] [--proof 3-4] [--big]
 //   --mock   use the development mock (src/ui/dev-mock.js)
@@ -50,9 +51,16 @@ await p0.close();
 console.log(`${levels.length} levels${usingMock ? ' (mock data)' : ''}`);
 const only = opt('--only');
 
+if (only && !levels.some((l) => l.id === only)) fail(`--only ${only}: no such level (have ${levels.map((l) => l.id).join(', ')})`);
 for (const lv of levels.filter((l) => !only || l.id === only)) {
   const sizes = flag('--big') ? ['small', 'big'] : ['small'];
   for (const size of sizes) {
+    try { await checkLevel(lv, size); } catch (e) { fail(`${lv.id} [${size}]: the check itself broke: ${e.message.split('\n')[0]}`); }
+  }
+}
+
+async function checkLevel(lv, size) {
+  {
     const { page, errors } = await openPage(`level=${lv.id}&unlock&ref`, SIZES[size]);
     const t0 = Date.now();
     await page.click('[data-act=run]');
@@ -84,9 +92,12 @@ for (const lv of levels.filter((l) => !only || l.id === only)) {
 // Walk the debrief: wrong answer first (must not count), then the right ones.
 async function debrief(page, id) {
   const stmts = await page.evaluate(() => FT.level().notebook || []);
+  const exp = await page.evaluate(() => { const x = FT.level().experiment; return x ? { id: x.id, answer: x.answer, n: x.options?.length || 0 } : null; });
   const go = await page.$('.modal .btn.go');
-  if (!stmts.length || !go || !/Debrief/.test(await go.textContent())) return;
+  if (!go || !/Debrief/.test(await go.textContent())) { if (stmts.length || exp) fail(`${id}: the reveal offers no debrief`); return; }
   await go.click();
+  if (exp) await experiment(page, id, exp);
+  if (!stmts.length) { await page.keyboard.press('Escape'); await page.waitForTimeout(400); return; }
   for (const [i, st] of stmts.entries()) {
     await page.waitForSelector('.modal select.blank');
     for (const [k, b] of st.blanks.entries()) {
@@ -111,14 +122,39 @@ async function debrief(page, id) {
   await page.waitForTimeout(400); // let the debounced save land
 }
 
+// The experiment: predict wrongly on purpose, both scopes must draw, the
+// observation must still land in the notebook, then go on to the statements.
+async function experiment(page, id, exp) {
+  if (!(await page.waitForSelector('.modal .exp-opt', { timeout: 3000 }).catch(() => null))) return fail(`${id}: the level has an experiment but the debrief did not show it`);
+  const pick = exp.n > 1 ? (exp.answer + 1) % exp.n : 0;
+  const t0 = Date.now();
+  await page.click(`.modal .exp-opt[data-opt="${pick}"]`);
+  const drawn = await page.waitForFunction(() => document.querySelectorAll('.modal .exp-plot svg').length >= 2 || document.querySelectorAll('.modal .exp-plot .empty').length, null, { timeout: 120000 }).catch(() => null);
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `shots/ui-${id}-experiment.png` });
+  const st = await page.evaluate((x) => ({ svgs: document.querySelectorAll('.modal .exp-plot svg').length, empty: [...document.querySelectorAll('.modal .exp-plot .empty')].map((e) => e.textContent),
+    saved: !!FT.state().save.notebook[x.id], rec: FT.state().save.levels[FT.state().level]?.experiment }), exp);
+  if (!drawn || st.svgs < 2) fail(`${id}: experiment ${exp.id} did not draw both scopes${st.empty.length ? ': ' + st.empty.join('; ') : ''}`);
+  if (!st.saved) fail(`${id}: experiment ${exp.id} is not in the notebook after a wrong prediction`);
+  else if (st.rec?.right !== (pick === exp.answer)) fail(`${id}: experiment ${exp.id} recorded the prediction wrongly (${JSON.stringify(st.rec)})`);
+  else console.log(`  experiment ${exp.id}: both versions shown, saved (${Date.now() - t0} ms)`);
+  const next = await page.$('.modal .btn.go');
+  if (!next || (await next.isDisabled())) return fail(`${id}: no way on from the experiment`);
+  await next.click();
+  await page.waitForTimeout(150);
+}
+
 // ---------- map and notebook ----------
 for (const [size, wh] of Object.entries(SIZES)) {
   for (const [name, q] of [['map', 'unlock'], ['notebook', 'notebook&unlock']]) {
     const { page, errors } = await openPage(q, wh);
     await page.waitForTimeout(200);
     await page.screenshot({ path: `shots/ui-${name}-${size}.png` });
-    if (name === 'notebook' && size === 'small') {
-      const want = await page.evaluate(() => Object.keys(FT.state().save.notebook).length);
+    const want0 = name === 'notebook' && size === 'small' ? await page.evaluate(() => { const ids = new Set(FT.levelEntries()); return Object.keys(FT.state().save.notebook).filter((k) => ids.has(k)).length; }) : 0;
+    if (name === 'notebook' && size === 'small' && !want0) console.log('flashcards: notebook empty, export not checked');
+    if (name === 'notebook' && size === 'small' && want0) {
+      // every notebook entry of a level that still exists (statements and experiments) is a card
+      const want = await page.evaluate(() => { const ids = new Set(FT.levelEntries()); return Object.keys(FT.state().save.notebook).filter((k) => ids.has(k)).length; });
       const [dl] = await Promise.all([page.waitForEvent('download'), page.click('text=Export flashcards')]);
       const tsv = readFileSync(await dl.path(), 'utf8');
       const rows = tsv.split('\n').filter((l) => l && !l.startsWith('#'));
@@ -128,6 +164,62 @@ for (const [size, wh] of Object.entries(SIZES)) {
     for (const e of errors) fail(`${name} [${size}] console: ${e}`);
     await page.close();
   }
+}
+
+// ---------- a stale save: renamed levels, unknown parts, a broken build ----------
+if (!only) {
+  const { page, errors } = await openPage('unlock');
+  const first = levels.find((l) => !l.id.startsWith('M-') && !l.id.startsWith('R-')) || levels[0];
+  await page.evaluate((id) => {
+    const sv = JSON.parse(localStorage.getItem('firetogether.v1') || '{}');
+    sv.levels = sv.levels || {}; sv.notebook = sv.notebook || {};
+    sv.levels['9-9-gone'] = { solved: true, build: { nodes: [{ id: 'x', type: 'nothing' }] } };
+    sv.notebook['9-9-gone-a'] = true;
+    sv.levels[id] = { ...(sv.levels[id] || {}), build: { nodes: [{ id: 'zz', type: 'no-such-part', x: 10, y: 10 }, { id: 'fixedlost', type: 'pyr' }], edges: [{ id: 'q', from: 'zz', to: 'nowhere', receptor: 'nope' }] } };
+    localStorage.setItem('firetogether.v1', JSON.stringify(sv));
+  }, first.id);
+  for (const q of [`unlock`, `notebook&unlock`, `level=${first.id}&unlock`, `level=no-such-level&unlock`]) {
+    await page.goto(`${BASE}?${q}${MOCK}`);
+    await page.waitForFunction(() => window.FT?.ready, null, { timeout: 15000 }).catch(() => fail(`stale save: ${q} never became ready`));
+    await page.waitForTimeout(150);
+  }
+  await page.goto(`${BASE}?level=${first.id}&unlock${MOCK}`);
+  await page.waitForFunction(() => window.FT?.ready, null, { timeout: 15000 });
+  await page.click('[data-act=run]');
+  await page.waitForFunction(() => FT.state().out, null, { timeout: 120000 }).catch(() => fail(`stale save: ${first.id} could not run`));
+  await page.screenshot({ path: 'shots/ui-stale-save.png' });
+  for (const e of errors) fail(`stale save console: ${e}`);
+  if (!errors.length) console.log(`stale save: map, notebook, ${first.id} and a missing level all open`);
+  // leave the save clean for the next pages
+  await page.evaluate((id) => { const sv = JSON.parse(localStorage.getItem('firetogether.v1')); delete sv.levels['9-9-gone']; delete sv.notebook['9-9-gone-a']; delete sv.levels[id].build; localStorage.setItem('firetogether.v1', JSON.stringify(sv)); }, first.id);
+  await page.close();
+}
+
+// ---------- first run: the three-step pointer and the help card ----------
+if (!only) {
+  const ctx2 = await browser.newContext(); // a fresh save
+  const page = await ctx2.newPage({ viewport: { width: 1366, height: 768 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(`${BASE}${MOCK ? '?' + MOCK.slice(1) : ''}`);
+  await page.waitForFunction(() => window.FT?.ready, null, { timeout: 15000 });
+  await page.click('[data-act=begin]');
+  const shown = await page.waitForSelector('.tour', { timeout: 5000 }).then(() => true, () => false);
+  if (!shown) fail('first run: Begin did not show the three-step pointer');
+  else {
+    await page.screenshot({ path: 'shots/ui-tour.png' });
+    for (let k = 0; k < 3; k++) await page.click('.tour button:last-child');
+    const gone = await page.evaluate(() => !document.querySelector('.tour') && !!FT.state().save.settings?.tourDone);
+    if (!gone) fail('first run: the pointer did not finish, or was not remembered');
+    await page.keyboard.press('?');
+    const help = await page.waitForSelector('.helpcard', { timeout: 3000 }).then(() => true, () => false);
+    if (!help) fail('first run: "?" did not open the help card');
+    else { await page.screenshot({ path: 'shots/ui-help.png' }); await page.keyboard.press('Escape'); }
+    if (gone && help) console.log('first run: pointer in 3 steps, remembered; help card opens');
+  }
+  for (const e of errors) fail(`first run console: ${e}`);
+  await ctx2.close();
 }
 
 // ---------- one real mouse-driven build ----------

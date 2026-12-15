@@ -17,7 +17,7 @@
 .rule .n { font: 10.5px var(--mono); color: var(--dim); margin-right: 5px; }
 .rule.new { box-shadow: inset 2px 0 0 var(--accent); }
 
-.parts { flex: 1; display: flex; flex-direction: column; }
+.parts { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .parts .list { flex: 1; min-height: 0; margin-right: -6px; padding-right: 6px; }
 .parts .h3 { margin-top: 8px; }
 .parts .h3:first-child { margin-top: 0; }
@@ -47,6 +47,7 @@ svg.canvas { --ts: 1; }
 svg.canvas text { font: calc(12px * var(--ts)) var(--sans); fill: var(--soft); }
 svg.canvas text.lbl { font-size: calc(12.5px * var(--ts)); fill: var(--text); }
 svg.canvas text.elab { font: calc(10.5px * var(--ts)) var(--mono); }
+svg.canvas text.elab.tonic { fill: #c8b27a; font-size: calc(9.5px * var(--ts)); }
 svg.canvas .node { cursor: move; }
 svg.canvas .node.fixed { cursor: default; }
 svg.canvas .node .hit { fill: transparent; }
@@ -97,19 +98,30 @@ svg.canvas .target .halo { stroke: var(--accent); stroke-dasharray: none; }
 .scope-body.with-view { grid-template-columns: minmax(0, 1fr) 160px 188px; }
 .traces { position: relative; min-height: 0; min-width: 0; }
 .traces > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.traces text { font: 10.5px var(--mono); fill: var(--dim); }
+.traces text, svg.plot text { font: 10.5px var(--mono); fill: var(--dim); }
+svg.plot text.dimmer { fill: var(--faint); font-size: 9.5px; }
+svg.plot text.zone { fill: var(--accent); fill-opacity: .8; font-size: 10px; letter-spacing: .04em; }
+svg.plot text.unitno { fill: var(--faint); font-size: 9px; }
+svg.plot.hovering text.scale { visibility: hidden; }
 .traces .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--faint); font-size: 12.5px; text-align: center; padding: 20px; line-height: 1.6; white-space: pre-line; }
 .traces.stale svg { opacity: .45; }
 .readouts { border-left: 1px solid var(--line); padding: 2px 0 0 12px; font-family: var(--mono); min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 7px; }
 .ro .k { font-size: 10.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; font-family: var(--sans); }
-.ro .v { font-size: 17px; font-weight: 600; color: var(--text); line-height: 1.2; }
+.ro .k { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ro .v { font-size: 17px; font-weight: 600; color: var(--text); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ro.first .v { font-size: 22px; }
+.ro .v.s, .ro.first .v.s { font-size: 14px; } .ro .v.xs, .ro.first .v.xs { font-size: 12px; }
+.runningline { font: 600 13px var(--sans); color: var(--accent); animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity: .45; } to { opacity: 1; } }
+.btn.running { color: var(--accent); }
 .ro .v.ok { color: var(--pass); } .ro .v.bad { color: var(--fail); }
 .failline { font: 12px/1.4 var(--sans); color: #ffb3b3; background: #2a1e22; border-left: 2px solid var(--fail); padding: 5px 7px; border-radius: 3px; }
 .passline { font: 12px var(--sans); color: var(--pass); }
 .staleline { font: 11px var(--sans); color: var(--accent); }
 .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--dim); padding: 0 12px 7px; min-height: 0; }
 .legend span::before { content: ''; display: inline-block; width: 10px; height: 3px; vertical-align: middle; margin-right: 5px; background: currentColor; border-radius: 1px; }
+.legend .plain::before { display: none; } .legend .hint::before { display: none; }
+.legend .wsyn { font-family: var(--mono); }
 .legend .exc::before { background: var(--exc); } .legend .inh::before { background: var(--inh); } .legend .mod::before { background: var(--mod); } .legend .input::before { background: var(--input); }
 .behaviour { border-left: 1px solid var(--line); margin-left: 10px; padding-left: 10px; min-height: 0; display: flex; flex-direction: column; }
 .behaviour .stage { flex: 1; min-height: 0; position: relative; }
@@ -146,3 +158,15 @@ svg.canvas .target .halo { stroke: var(--accent); stroke-dasharray: none; }
 .unlocked .un { padding: 6px 9px; margin-bottom: 5px; border-radius: 5px; background: var(--item); font-size: 12px; border-left: 3px solid var(--pass); }
 .unlocked .un .k { font-size: 10px; color: var(--dim); letter-spacing: .08em; display: block; margin-bottom: 1px; text-transform: uppercase; }
 .unlocked .un.part { border-left-color: var(--mod); display: flex; gap: 7px; align-items: center; }
+.float .fixednote { color: var(--dim); font-size: 11.5px; line-height: 1.35; }
+/* chapter 6: drugs as switches above the canvas */
+.drugbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 0 12px 6px; }
+.drugbar[hidden] { display: none; }
+.drugbar .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); margin-right: 2px; }
+.drugbar .drug { display: inline-flex; align-items: center; gap: 6px; background: var(--item); border: 1px solid var(--line2); border-radius: 5px; padding: 3px 8px; color: var(--soft); font-size: 12px; cursor: pointer; }
+.drugbar .drug b { font-weight: 600; color: var(--text); }
+.drugbar .drug .cls { color: var(--faint); font-family: var(--mono); font-size: 10.5px; }
+.drugbar .drug .box { width: 10px; height: 10px; border: 1.5px solid #b58cff; border-radius: 2px; }
+.drugbar .drug.on { border-color: #b58cff; background: #2a2238; }
+.drugbar .drug.on .box { background: #b58cff; }
+.drugbar.compact .drug .cls { display: none; }

@@ -118,10 +118,19 @@
 //   homeo    not an edge rule: node opts { homeo: true } scales all of the cell's excitatory
 //            input weights multiplicatively towards targetHz (rate estimated over ~1 s,
 //            timescale ~3 s). Works alongside any edge rule.
+//   hebbscale  (chapter 4) Hebbian as hebb, and the target cell also scales all of its
+//            hebbscale synapses (only those) multiplicatively towards its targetHz (node
+//            opts.targetHz, default 10): every 1 ms w *= 1 + (targetHz - rate)/targetHz/tauScale,
+//            rate estimated over ~1 s.                     eta 0.03, wmax 3, tauScale 3000 ms
 //
 // NODE OPTS (build.nodes[i].opts)
 //   bias: constant current in rheobase units (0.6 = sits depolarised, below threshold).
 //   noise: per-cell noise, overrides stimulus.noise.   homeo, targetHz: see above.
+//   tauM: membrane time constant in ms, overriding the preset's (a leakier or tighter
+//     membrane; rheobase units follow it).
+//   ipscTau: ms; the GABA-A synapses this cell makes decay with this time constant (same
+//     peak) instead of the receptor's 10 ms or the preset's ipscTau. For experiments
+//     ("make the basket cell's inhibition last longer").
 //   (opts.transmitter on input nodes is read by validate.js, not by the engine.)
 //
 // OPTS: { seed = 1 }.
@@ -242,6 +251,7 @@ export function simulateSpiking(build, stimulus = {}, opts = {}) {
       if (cp.params.cell) Object.assign(c, cp.params.cell);
     }
     if (pp.tauM != null) c.tauM = pp.tauM; // preset membrane constant wins over channel defaults
+    if (o.tauM != null) c.tauM = o.tauM;   // per-node override (opt-in; chapter 1 experiment)
     c.kca = c.channels.includes('kca') ? { ...parts.kca.params, ...(pp.kca || {}) } : null;
     c.t = c.channels.includes('t') ? { ...parts.t.params, ...(pp.t || {}) } : null;
     c.h = c.channels.includes('h') ? { ...parts.h.params, ...(pp.h || {}) } : null;
@@ -253,6 +263,7 @@ export function simulateSpiking(build, stimulus = {}, opts = {}) {
     c.homeo = !!o.homeo;
     c.targetHz = o.targetHz ?? 10;
     c.daInc = pp.da ?? 0;
+    if (o.ipscTau > 0) c.ipscTau = o.ipscTau;   // opt-in: this cell's GABA-A synapses decay with this tau
     return c;
   });
 
@@ -300,6 +311,11 @@ export function simulateSpiking(build, stimulus = {}, opts = {}) {
   const gatedEdges = edges.filter((e) => e.rule === 'gated');
   const homeoCells = [];
   for (let j = 0; j < N; j++) if (P[j].homeo) homeoCells.push(j);
+  const scaleCells = [];   // hebbscale: [cell, its hebbscale edges, tauScale]
+  for (let j = 0; j < N; j++) {
+    const es = inEdges[j].filter((e) => e.rule === 'hebbscale');
+    if (es.length) scaleCells.push([j, es, es[0].rpar.tauScale ?? 3000]);
+  }
   const daCells = P.some((c) => c.daInc > 0);
 
   // ----- state
@@ -393,7 +409,7 @@ export function simulateSpiking(build, stimulus = {}, opts = {}) {
       const yp = decayTo(y[j], yT[j], t, e.tauTr);
       const r = e.rpar;
       switch (e.rule) {
-        case 'hebb': e.w += r.eta * yp; break;
+        case 'hebb': case 'hebbscale': e.w += r.eta * yp; break;
         case 'stdp': e.w -= r.aMinus * yp; break;
         case 'antihebb': e.w += (e.inh ? 1 : -1) * r.eta * (yp - r.beta); break;
         case 'gated': e.el = decayTo(e.el, e.elT, t, r.tauElig) + yp; e.elT = t; break;
@@ -421,7 +437,7 @@ export function simulateSpiking(build, stimulus = {}, opts = {}) {
         const xp = decayTo(e.xPre, e.xT, t, e.tauTr);
         const r = e.rpar;
         switch (e.rule) {
-          case 'hebb': e.w += r.eta * xp; break;
+          case 'hebb': case 'hebbscale': e.w += r.eta * xp; break;
           case 'stdp': e.w += r.aPlus * xp; break;
           case 'antihebb': e.w += (e.inh ? 1 : -1) * r.eta * xp; break;
           case 'gated': e.el = decayTo(e.el, e.elT, t, r.tauElig) + xp; e.elT = t; break;
@@ -599,6 +615,12 @@ export function simulateSpiking(build, stimulus = {}, opts = {}) {
           for (const j of homeoCells) {
             const f = 1 + (1 / 3000) * (P[j].targetHz - rEst[j]) / P[j].targetHz;
             for (const e of inEdges[j]) if (!e.inh) { e.w *= f; if (e.w > e.wmax) e.w = e.wmax; }
+          }
+        }
+        if (scaleCells.length && k % homeoEvery === 0) {
+          for (const [j, es, tauS] of scaleCells) {
+            const f = 1 + (1 / tauS) * (P[j].targetHz - rEst[j]) / P[j].targetHz;
+            for (const e of es) { e.w *= f; if (e.w > e.wmax) e.w = e.wmax; }
           }
         }
       }

@@ -3,7 +3,9 @@
 // makeCards(chapters, notebook, { exclude }) -> [{ id, q, a, tags }]
 // toTSV(cards) -> 'question\tanswer\ttags\n...'
 // Only statements the player completed (notebook[id] true) are included, minus
-// any id in `exclude`. Tag: Biology::Neuro::FireTogether::Ch<N>.
+// any id in `exclude`. A level's experiment (DESIGN.md §5) counts as one more
+// entry: once observed (notebook[experiment.id] true) its card is exported too.
+// Tag: Biology::Neuro::FireTogether::Ch<N>.
 
 export const TAG_ROOT = 'Biology::Neuro::FireTogether';
 
@@ -21,15 +23,28 @@ export function cardFor(stmt) {
   };
 }
 
+/** The card for an experiment: its own card, else question -> right option. */
+export function experimentCard(exp) {
+  if (exp.card?.q && exp.card?.a) return { q: exp.card.q, a: exp.card.a };
+  return { q: String(exp.question ?? ''), a: String(exp.options?.[exp.answer] ?? '') };
+}
+
+/** Notebook entries of a level, in order: its statements, then its experiment. */
+export function entriesOf(lv) {
+  const out = (lv.notebook || []).map((st) => ({ kind: 'statement', id: st.id, st, ...cardFor(st) }));
+  if (lv.experiment?.id) out.push({ kind: 'experiment', id: lv.experiment.id, exp: lv.experiment, ...experimentCard(lv.experiment) });
+  return out;
+}
+
 export function makeCards(chapters, notebook = {}, { exclude = [] } = {}) {
   const skip = new Set(exclude);
   const out = [];
   for (const ch of chapters || []) {
     const n = ch.chapter?.n;
     for (const lv of ch.levels || []) {
-      for (const st of lv.notebook || []) {
-        if (!notebook[st.id] || skip.has(st.id)) continue;
-        out.push({ id: st.id, ...cardFor(st), tags: `${TAG_ROOT}::Ch${n}` });
+      for (const e of entriesOf(lv)) {
+        if (!notebook[e.id] || skip.has(e.id)) continue;
+        out.push({ id: e.id, q: e.q, a: e.a, tags: `${TAG_ROOT}::Ch${n}` });
       }
     }
   }

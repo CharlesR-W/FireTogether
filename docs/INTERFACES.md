@@ -94,7 +94,8 @@ Special node types (kind `cell` in the registry so the canvas can draw them):
 
 Spiking node `opts` (all optional): `bias` (constant current, rheobase units), `noise`
 (0..1), `homeo: true` and `targetHz` (homeostatic scaling), `editable` (player may edit
-channels), `transmitter` (input nodes). See the spiking.js header.
+channels), `transmitter` (input nodes), `tauM` (membrane time constant override, ms).
+See the spiking.js header.
 
 Coordinates are canvas pixels in a 760 × 360 logical space.
 
@@ -195,7 +196,9 @@ you need; keep them general and tested. For rhythms in short runs prefer
     channels: [],                    // if non-empty, the player may edit channels on cells where node.opts.editable
     stp: false, rules: [], delays: [], drugs: [],    // stp: false | true | ['dep', 'fac']
     max: { cells: 8, edges: 24 },
-    strength: 1                      // optional: the fixed strength under the 'weights' rule
+    strength: 1,                     // optional: the fixed strength under the 'weights' rule
+    maps: ['topo', 'all', 'random']  // optional (rate): the synapse popover offers edge.map on projections
+                                     // between populations with several units; absent = the engine default
   },
   rules: ['inputs-excite'],          // optional per-level house rules (see §6)
   start: build,                      // fixed nodes (inputs, outputs) and anything pre-wired
@@ -232,7 +235,10 @@ you need; keep them general and tested. For rhythms in short runs prefer
                                      // the reference's result and the altered build's result one above the other
     readout(result, ctx) { return [{ label, value }]; },   // optional: readouts for either result (same ctx as check)
     after: 'One or two sentences: what happened and why.',
-    card: { q: 'What happens to gamma if GABA-A inhibition lasts longer?', a: 'It slows' } },
+    card: { q: 'What happens to gamma if GABA-A inhibition lasts longer?', a: 'It slows' },
+                                     // optional; default { q: question, a: options[answer] }
+    label: 'GABA-A made slower' },   // optional: names the change over the second plot; default is
+                                     // worked out from the two builds (e.g. 'without PV basket cell')
   // Used by tests and tools, never shown to the player:
   reference: build,                  // a full passing build (the canonical answer)
   wrong: [ { name: 'excitation only', build, failId: 'runaway' } ]   // the telling failures:
@@ -272,7 +278,9 @@ builds to show how many pass and the cheapest.
 
 For tools and tests the page exposes `window.FT`:
 `FT.open(levelId)`, `FT.setBuild(build)`, `FT.getBuild()`, `FT.run()` (returns
-the `runLevel` output), `FT.state()`.
+the `runLevel` output), `FT.state()`. Also `FT.levels()` (id, title, engine,
+chapter, view of each level), `FT.level()` (the open level) and
+`FT.levelEntries()` (every statement and experiment id of the current levels).
 
 URL parameters: `?level=3-4` opens a level, `&unlock` opens every level,
 `&ref` loads the level's reference build (spoiler; for tools), `&reset` wipes
@@ -280,6 +288,15 @@ the save.
 
 Save: `localStorage['firetogether.v1']` =
 `{ levels: { [id]: { solved, best: {cells, edges, energy}, build, attempts: [] } }, notebook: { [stmtId]: true }, settings: {} }`.
+Additions: `notebook[experimentId] = true` once an experiment has been seen,
+`levels[id].experiment = { id, picked, right }` (the prediction made), and
+`settings.tourDone` (the first-level pointer has been shown). Saved builds are
+repaired on load against the current level (unknown parts, missing fixed nodes
+and dangling synapses are dropped or restored), so levels may change freely.
+
+Population nodes whose `opts.base` or part `params.base` is above 0 are marked
+"tonic N Hz" on the canvas before any run. `palette.drugs` also appear as a
+row of switches above the canvas, labelled with `params.class` and `targets`.
 
 ## 8. Tests every level must have
 

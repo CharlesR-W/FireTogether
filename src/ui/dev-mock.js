@@ -70,6 +70,14 @@ const levelA = {
   ],
   reference: refA,
   wrong: [],
+  experiment: {
+    id: 'M-1-x', question: "In the brain's version, the basket cell's synapses are swapped for slow GABA-B. The rhythm…",
+    options: ['stops', 'slows', 'speeds up', 'is unchanged'], answer: 1,
+    build: { ...refA, edges: refA.edges.map((e) => (e.receptor === 'gabaa' ? { ...e, receptor: 'gabab' } : e)) },
+    label: 'GABA-A swapped for GABA-B', test: 1,
+    after: 'The volleys still come, but each waits for the slow inhibition to wear off, so the rhythm drops far below gamma.',
+    card: { q: 'What happens to a PING rhythm if its inhibition is slow (GABA-B)?', a: 'It slows' },
+  },
 };
 
 const startS = {
@@ -149,6 +157,14 @@ const levelReal = {
       { id: 'r4', from: 'pv1', to: 'p2', receptor: 'gabaa', strength: 2 },
     ] };
   },
+  experiment: {
+    id: 'R-1-x', question: "Remove the basket cell from the brain's version. The two cells…",
+    options: ['fall silent', 'fire more', 'fire less', 'are unchanged'], answer: 1,
+    get build() { const r = levelReal.reference; return { ...r, nodes: r.nodes.filter((n) => n.id !== 'pv1'), edges: r.edges.filter((e) => e.from !== 'pv1' && e.to !== 'pv1') }; },
+    test: 0,
+    readout: (r, { m, ports }) => [{ label: 'spikes', value: String(m.count(r, [ports.a, ports.b])) }],
+    after: 'Without the inhibitory loop nothing holds the cells back, so they fire more.',
+  },
 };
 
 // The same for the rate engine, with a modulator and a drug.
@@ -182,6 +198,12 @@ const levelRealRate = {
       { id: 'r2', from: 'I', to: 'E', receptor: 'gabaa', strength: 2 },
       { id: 'r3', from: 'lc', to: 'E', receptor: 'alpha1', strength: 2 },
     ] };
+  },
+  experiment: {
+    id: 'R-2-x', question: "Take the inhibitory population out of the brain's version. When the thalamus steps up, cortex…",
+    options: ['runs higher', 'goes quiet', 'is unchanged'], answer: 0,
+    get build() { const r = levelRealRate.reference; return { ...r, nodes: r.nodes.filter((n) => n.id !== 'I'), edges: r.edges.filter((e) => e.from !== 'I' && e.to !== 'I') }; },
+    after: 'With no inhibition to track it, cortex follows its input much higher.',
   },
 };
 
@@ -255,6 +277,13 @@ export function mockValidate(level, build, parts = mockParts) {
     if (r && r.transmitter !== tx) errors.push({ rule: 'dale', text: `Dale's principle: ${parts[from.type]?.name} releases ${tx}, so it cannot drive a ${r.name} receptor.` });
   }
   return errors;
+}
+
+export function mockRunTest(level, tst, build, parts = mockParts) {
+  const ports = Object.fromEntries(build.nodes.filter((n) => n.port).map((n) => [n.port, n.id]));
+  const result = fakeSim(level, build, tst.stimulus, parts);
+  const v = tst.check(result, { m: {}, ports, build, level, test: tst }) || {};
+  return { name: tst.name, pass: !!v.pass, readouts: v.readouts || [], fail: v.pass ? null : v.fail || { id: 'fail', text: 'The test did not pass.' }, result, ms: 1 };
 }
 
 export function mockRunLevel(level, build, parts = mockParts) {

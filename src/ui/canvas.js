@@ -18,7 +18,7 @@ export function createCanvas(host, ctx) {
     defs.append(s('marker', { id: `bar-${k}`, markerWidth: 5, markerHeight: 14, refX: 2.5, refY: 7, orient: 'auto', markerUnits: 'userSpaceOnUse' }, s('rect', { x: 0.5, y: 0, width: 3.2, height: 14, rx: 1, fill: col })));
     defs.append(s('marker', { id: `dot-${k}`, markerWidth: 9, markerHeight: 9, refX: 4.5, refY: 4.5, orient: 'auto', markerUnits: 'userSpaceOnUse' }, s('circle', { cx: 4.5, cy: 4.5, r: 3.6, fill: col })));
   }
-  svg.append(defs, s('rect', { class: 'bg', width: W, height: H, fill: 'url(#grid)' }));
+  svg.append(defs, s('rect', { class: 'bg', x: -W, y: -H, width: 3 * W, height: 3 * H, fill: 'url(#grid)' }));
   const gEdges = s('g'), gLabels = s('g'), gNodes = s('g'), gOver = s('g');
   svg.append(gEdges, gNodes, gLabels, gOver);
   host.append(svg);
@@ -55,8 +55,11 @@ export function createCanvas(host, ctx) {
     const sel = ctx.selection();
     const byId = Object.fromEntries(b.nodes.map((n) => [n.id, n]));
     clear(gEdges); clear(gLabels); clear(gNodes);
+    // a level may place a node at the very edge: widen the view to keep it and its label in sight
+    let x0 = 0, y0 = 0, x1 = W, y1 = H;
+    for (const n of b.nodes) { x0 = Math.min(x0, n.x - 40); x1 = Math.max(x1, n.x + 40); y0 = Math.min(y0, n.y - 30); y1 = Math.max(y1, n.y + 56); }
+    svg.setAttribute('viewBox', `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
     const weights = ctx.finalWeights?.() || {};
-    const showAllLabels = b.edges.length <= 10;
     const labelled = new Set();
     for (const e of b.edges) {
       const a = byId[e.from], z = byId[e.to];
@@ -78,11 +81,11 @@ export function createCanvas(host, ctx) {
       );
       g.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
       g.addEventListener('click', (ev) => { ev.stopPropagation(); ctx.onEdgeClick(e.id); });
-      g.addEventListener('pointerenter', () => { hoverEdge = e.id; if (!showAllLabels) renderLabels(); });
-      g.addEventListener('pointerleave', () => { hoverEdge = null; if (!showAllLabels) renderLabels(); });
+      g.addEventListener('pointerenter', () => { hoverEdge = e.id; renderLabels(); });
+      g.addEventListener('pointerleave', () => { hoverEdge = null; renderLabels(); });
       gEdges.append(g);
       const sig = `${e.from}|${e.receptor}`;
-      g._label = { geo, text: edgeLabel(e, P), col, sel: isSel, first: !labelled.has(sig), id: e.id };
+      g._label = { geo, text: edgeLabel(e, P), col, sel: isSel, first: !labelled.has(sig), id: e.id, learns: !!(e.rule && e.rule !== 'none') };
       labelled.add(sig);
     }
     renderLabels();
@@ -93,24 +96,45 @@ export function createCanvas(host, ctx) {
   function renderLabels() {
     clear(gLabels);
     const many = ctx.build().edges.length > 10;
-    const boxes = ctx.build().nodes.map((n) => [n.x - 16, n.y - 16, n.x + 16, n.y + 30]);
+    const P = parts();
+    const boxes = ctx.build().nodes.map((n) => {
+      if (P[n.type]?.kind !== 'population') return [n.x - 16, n.y - 16, n.x + 16, n.y + 30];
+      const tonic = (n.opts?.base ?? P[n.type]?.params?.base) > 0;
+      return [n.x - (tonic ? 40 : 26), n.y - (tonic ? 30 : 19), n.x + 26, n.y + 28];
+    });
     const hits = (b) => boxes.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]);
     // selected and hovered labels first, so they always win a collision
     const order = [...gEdges.children].filter((g) => g._label).sort((a, b) => rank(b._label) - rank(a._label));
     function rank(L) { return (L.sel ? 2 : 0) + (hoverEdge === L.id ? 2 : 0) + (L.first ? 1 : 0); }
+    const marks = [];
     for (const g of order) {
       const L = g._label;
       const forced = L.sel || hoverEdge === L.id;
-      if (many && !(forced || L.first)) continue;
       const w = (L.text.length * 6.4 + 8) * ts;
-      const { x, y } = L.geo.mid;
-      const box = [x - w / 2, y - 9 * ts, x + w / 2, y + 9 * ts];
-      if (!forced && hits(box)) continue;
-      boxes.push(box);
-      const lg = s('g', { transform: `translate(${x},${y})`, style: 'pointer-events:none' });
+      // try the middle of the curve, then further along either way
+      let spot = null;
+      if (!many || forced || L.first) {
+        for (const f of [0.5, 0.38, 0.62, 0.28, 0.72]) {
+          const { x, y } = L.geo.at ? L.geo.at(f) : L.geo.mid;
+          const box = [x - w / 2, y - 9 * ts, x + w / 2, y + 9 * ts];
+          if (!hits(box)) { spot = { x, y, box }; break; }
+        }
+        if (!spot && forced) { const { x, y } = L.geo.mid; spot = { x, y, box: [x - w / 2, y - 9 * ts, x + w / 2, y + 9 * ts] }; }
+      }
+      if (!spot) { marks.push(L); continue; }
+      boxes.push(spot.box);
+      const lg = s('g', { transform: `translate(${spot.x},${spot.y})`, style: 'pointer-events:none' });
       lg.append(s('rect', { x: -w / 2, y: -9 * ts, width: w, height: 17 * ts, rx: 3, fill: C.bg, 'fill-opacity': 0.92, stroke: L.col, 'stroke-opacity': L.sel ? 1 : 0.55 }),
         s('text', { class: 'elab', 'text-anchor': 'middle', y: 3.8 * ts, fill: L.col, style: `fill:${L.col}` }, L.text));
       gLabels.append(lg);
+    }
+    // labels with no room: a small mark at the middle (a diamond if the synapse learns);
+    // hover or click the synapse for its label
+    for (const L of marks) {
+      const { x, y } = L.geo.mid;
+      gLabels.append(L.learns
+        ? s('path', { d: `M${x},${y - 5}L${x + 5},${y}L${x},${y + 5}L${x - 5},${y}Z`, fill: C.bg, stroke: C.accent, 'stroke-width': 1.3, style: 'pointer-events:none' })
+        : s('circle', { cx: x, cy: y, r: 3, fill: C.bg, stroke: L.col, 'stroke-width': 1.3, style: 'pointer-events:none' }));
     }
   }
 
@@ -128,6 +152,9 @@ export function createCanvas(host, ctx) {
     if (n.channels?.length && p.kind !== 'population') g.append(s('text', { x: 0, y: -r - 6, 'text-anchor': 'middle', class: 'elab', style: 'fill:#8d98a8' }, n.channels.map((c) => shortName(P[c])).join('+')));
     const label = n.label || tinyName(p, 20);
     g.append(s('text', { class: n.fixed ? 'lbl' : '', x: 0, y: r + (pop ? 8 : 14) * ts, 'text-anchor': 'middle', style: n.fixed ? null : 'fill:#8d98a8' }, label));
+    // tonic populations fire with no input at all: say so before any run
+    const base = pop ? n.opts?.base ?? p.params?.base : null;
+    if (base > 0) g.append(s('text', { x: n.fixed ? r * 0.72 - 3 : 0, y: -21, 'text-anchor': n.fixed ? 'end' : 'middle', class: 'elab tonic' }, s('title', null, `Fires at ${base} Hz on its own, with no input`), `tonic ${fmtHz(base)} Hz`));
     if (n.fixed) g.append(lock(r * 0.72 + 3, -r * 0.72 - 3));
     const handle = s('circle', { class: 'handle', cx: r + 7, cy: 0, r: 4.5 });
     handle.addEventListener('pointerdown', (ev) => startWire(ev, n));
@@ -221,17 +248,26 @@ export function createCanvas(host, ctx) {
 const clampX = (x) => Math.max(24, Math.min(W - 24, x));
 const clampY = (y) => Math.max(22, Math.min(H - 28, y));
 
+const fmtHz = (v) => (v >= 10 ? Math.round(v) : +v.toFixed(1));
+
 function lock(x, y) {
   return s('g', { transform: `translate(${x},${y})`, class: 'lock' },
     s('path', { d: 'M-2.6,-1 v-2 a2.6,2.6 0 0 1 5.2,0 v2', fill: 'none', stroke: C.dim, 'stroke-width': 1.2 }),
     s('rect', { x: -3.6, y: -1, width: 7.2, height: 5.4, rx: 1, fill: C.dim }));
 }
 
+/** "Spike timing (STDP)" -> "STDP", "Hebbian + scaling" -> "Hebbian+scaling". */
+function ruleTag(p) {
+  if (!p) return '';
+  const acr = /\(([A-Z0-9-]{2,8})\)/.exec(p.name || '');
+  return acr ? acr[1] : tinyName({ ...p, name: (p.name || '').replace(/ \+ /g, '+') }, 16);
+}
+
 function edgeLabel(e, P) {
   const rp = P[e.receptor];
   let t = rp ? `${tinyName(rp, 12)}${rp.tau != null ? ' ' + tauText(rp) : ''}` : e.receptor;
   if (e.stp && e.stp !== 'none') t += ` ${e.stp}`;
-  if (e.rule && e.rule !== 'none') t += ` ${tinyName(P[e.rule], 10) || e.rule}`;
+  if (e.rule && e.rule !== 'none') t += ` ${ruleTag(P[e.rule]) || e.rule}`;
   if (e.delay && e.delay > 1) t += ` +${e.delay}ms`;
   return t;
 }
@@ -240,7 +276,8 @@ function edgeLabel(e, P) {
 export function edgeGeometry(a, z, ra, rz) {
   if (a === z || (a.x === z.x && a.y === z.y)) {
     const x = a.x, y = a.y - ra;
-    return { d: `M${x - 6},${y} C${x - 30},${y - 42} ${x + 30},${y - 42} ${x + 6},${y + 1}`, mid: { x, y: y - 32 } };
+    const mid = { x, y: y - 32 };
+    return { d: `M${x - 6},${y} C${x - 30},${y - 42} ${x + 30},${y - 42} ${x + 6},${y + 1}`, mid, at: () => mid };
   }
   const dx = z.x - a.x, dy = z.y - a.y, L = Math.hypot(dx, dy);
   const nx = -dy / L, ny = dx / L;
@@ -249,6 +286,7 @@ export function edgeGeometry(a, z, ra, rz) {
   const u1 = unit(c.x - a.x, c.y - a.y), u2 = unit(c.x - z.x, c.y - z.y);
   const p1 = { x: a.x + u1.x * ra, y: a.y + u1.y * ra }, p2 = { x: z.x + u2.x * rz, y: z.y + u2.y * rz };
   const mid = { x: 0.25 * p1.x + 0.5 * c.x + 0.25 * p2.x, y: 0.25 * p1.y + 0.5 * c.y + 0.25 * p2.y };
-  return { d: `M${p1.x.toFixed(1)},${p1.y.toFixed(1)} Q${c.x.toFixed(1)},${c.y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`, mid };
+  const at = (s) => ({ x: (1 - s) ** 2 * p1.x + 2 * s * (1 - s) * c.x + s * s * p2.x, y: (1 - s) ** 2 * p1.y + 2 * s * (1 - s) * c.y + s * s * p2.y });
+  return { d: `M${p1.x.toFixed(1)},${p1.y.toFixed(1)} Q${c.x.toFixed(1)},${c.y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`, mid, at };
 }
 const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return { x: x / l, y: y / l }; };

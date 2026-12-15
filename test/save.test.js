@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { KEY, emptySave, normalise, loadSave, writeSave, recordAttempt, levelRec, bestOf, storeBuild } from '../src/game/save.js';
+import { KEY, emptySave, normalise, loadSave, writeSave, recordAttempt, levelRec, bestOf, storeBuild, recordExperiment } from '../src/game/save.js';
 
 const memStore = (init = {}) => {
   const m = new Map(Object.entries(init));
@@ -49,4 +49,13 @@ test('attempts log the first failure and best is field-wise', () => {
 test('normalise is idempotent', () => {
   const s = normalise({ levels: { a: { solved: true, best: { cells: 1 }, attempts: [{ pass: true }] } } });
   assert.deepEqual(normalise(JSON.parse(JSON.stringify(s))), s);
+});
+
+test('an experiment is recorded in the notebook and on its level, and survives a reload', () => {
+  const sv = emptySave();
+  recordExperiment(sv, '3-4', '3-4-x', { picked: 2, right: false });
+  assert.equal(sv.notebook['3-4-x'], true);
+  assert.deepEqual(levelRec(sv, '3-4').experiment, { id: '3-4-x', picked: 2, right: false });
+  const back = normalise(JSON.parse(JSON.stringify(sv)));
+  assert.deepEqual(back.levels['3-4'].experiment, { id: '3-4-x', picked: 2, right: false });
 });

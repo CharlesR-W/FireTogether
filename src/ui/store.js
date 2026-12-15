@@ -44,18 +44,47 @@ export function openLevel(level, { ref = false } = {}) {
   state.level = level;
   const rec = levelRec(state.save, level.id);
   const start = ref && level.reference ? level.reference : rec.build || level.start;
-  state.build = normaliseBuild(clone(start), level);
+  try { state.build = normaliseBuild(clone(start), level, state.src?.parts); } catch (e) {
+    console.warn(`[store] saved build for ${level.id} unusable, starting afresh: ${e.message}`);
+    state.build = normaliseBuild(clone(level.start || { nodes: [], edges: [] }), level, state.src?.parts);
+  }
   state.past = []; state.future = [];
   state.selection = null; state.out = null; state.stale = false;
   state.viewTest = 0; state.scopeShow = {}; state.hints = rec.hints || 0;
   state.screen = 'level';
 }
 
-function normaliseBuild(b, level) {
-  b.nodes = b.nodes || []; b.edges = b.edges || [];
+/**
+ * Make a build (often from an old save) safe to draw: fixed nodes always come
+ * from the level (so a stale save cannot lose them or change what they are), nodes of unknown
+ * part types and synapses with a missing end are dropped, positions are numbers.
+ */
+export function normaliseBuild(b, level, parts) {
+  b = b && typeof b === 'object' ? b : {};
+  b.nodes = Array.isArray(b.nodes) ? b.nodes.filter((n) => n && typeof n === 'object' && n.id != null) : [];
+  b.edges = Array.isArray(b.edges) ? b.edges.filter((e) => e && typeof e === 'object' && e.id != null) : [];
+  const fixed = new Map((level.start?.nodes || []).filter((f) => f.fixed).map((f) => [f.id, f]));
+  b.nodes = b.nodes.map((n) => {
+    const f = fixed.get(n.id);
+    // keep what the player set on a fixed node (position, channels, options);
+    // what makes it the job's own part comes from the level
+    if (f) return { ...clone(f), ...n, type: f.type, port: f.port, label: f.label, fixed: true, sealed: f.sealed };
+    return n;
+  }).filter((n) => fixed.has(n.id) || n.fixed !== true); // a fixed node the level no longer has
+  for (const f of fixed.values()) if (!b.nodes.some((n) => n.id === f.id)) b.nodes.push(clone(f));
+  if (parts && Object.keys(parts).length) b.nodes = b.nodes.filter((n) => fixed.has(n.id) || parts[n.type]);
+  for (const n of b.nodes) { if (!Number.isFinite(n.x)) n.x = 380; if (!Number.isFinite(n.y)) n.y = 180; }
+  const ids = new Set(b.nodes.map((n) => n.id));
+  b.edges = b.edges.filter((e) => ids.has(e.from) && ids.has(e.to) && (!parts || !Object.keys(parts).length || parts[e.receptor] || e.receptor == null));
   for (const e of b.edges) { e.strength ??= 1; e.stp ??= 'none'; e.rule ??= 'none'; e.delay ??= 1; }
-  // Fixed nodes always come from the level, so a stale save cannot lose them.
-  for (const f of level.start?.nodes || []) if (!b.nodes.some((n) => n.id === f.id)) b.nodes.push(clone(f));
+  // the job's own synapses come from the level too
+  for (const se of level.start?.edges || []) {
+    if (!se.fixed || !ids.has(se.from) || !ids.has(se.to)) continue;
+    const k = b.edges.findIndex((e) => e.id === se.id);
+    const fresh = { strength: 1, stp: 'none', rule: 'none', delay: 1, ...clone(se) };
+    if (k >= 0) b.edges[k] = fresh; else b.edges.push(fresh);
+  }
+  if (Array.isArray(b.drugs)) b.drugs = b.drugs.filter((d) => !parts || !Object.keys(parts).length || parts[d]);
   if (level.palette?.drugs?.length) b.drugs = b.drugs || [];
   return b;
 }

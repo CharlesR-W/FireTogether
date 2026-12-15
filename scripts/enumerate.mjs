@@ -10,7 +10,8 @@
 // three fixed pyramidal cells gets that synapse; each added cell is its own class.
 // A class edge is a (receptor, strength) choice from the palette for one ordered pair of
 // classes, or within a class of several cells (all-to-all, no self-synapses).
-// Delays, short-term plasticity and rules stay at their defaults.
+// Delays, short-term plasticity and rules stay at their defaults. Start nodes with
+// opts.editable get every subset of palette.channels (chapter 1).
 // Pruned: builds that fail validate(), and added cells with no input or no output.
 // Builds are tried in order of increasing size and each stops at its first failing test,
 // so a budget cut leaves the cheap end explored. Output: counts, first-failure histogram,
@@ -99,6 +100,16 @@ function makeBuild(classes, chosen) {
   return { nodes, edges };
 }
 
+// ---- channel sets: every subset of palette.channels on each editable start node
+// (opts.editable, chapter 1); one empty assignment when the level has none.
+const subsets = (a) => a.reduce((acc, x) => acc.concat(acc.map((s) => [...s, x])), [[]]);
+let CHAN_SETS = [[]];
+if ((pal.channels || []).length) {
+  for (const n of start.nodes.filter((x) => x.opts?.editable)) {
+    CHAN_SETS = CHAN_SETS.flatMap((ca) => subsets(pal.channels).map((chs) => [...ca, [n.id, chs]]));
+  }
+}
+
 // ---- search
 const t0 = Date.now();
 let tried = 0, invalid = 0, pruned = 0, passed = 0, cut = false;
@@ -122,7 +133,9 @@ for (let nE = 0; nE <= MAX_EDGES; nE++) {
       for (const choice of product(pick.map((i) => sl[i].choices))) {
         if (Date.now() - t0 > BUDGET) { cut = true; break outer; }
         const chosen = pick.map((i, k) => ({ slot: sl[i], choice: choice[k] }));
+        for (const ca of CHAN_SETS) {
         const build = makeBuild(classes, chosen);
+        for (const [nid, chs] of ca) build.nodes.find((n) => n.id === nid).channels = chs;
         tried++;
         if (validate(level, build).length) { invalid++; continue; }
         let energy = 0, fail = null;
@@ -134,7 +147,9 @@ for (let nE = 0; nE <= MAX_EDGES; nE++) {
         if (fail) { firstFail[fail] = (firstFail[fail] || 0) + 1; continue; }
         passed++;
         const cells = set.length, edges = build.edges.length - (start.edges || []).length;
-        winners.push({ cells, edges, energy: Math.round(energy), text: describe(classes, chosen) });
+        const chText = ca.map(([nid, chs]) => ` | ${nid}: ${chs.join('+') || 'no channels'}`).join('');
+        winners.push({ cells, edges, energy: Math.round(energy), text: describe(classes, chosen) + chText });
+        }
       }
     }
   }

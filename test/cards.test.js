@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeCards, toTSV, fillStatement, cardFor, ANKI_HEADER } from '../src/game/cards.js';
+import { makeCards, toTSV, fillStatement, cardFor, experimentCard, entriesOf, ANKI_HEADER } from '../src/game/cards.js';
 
 const chapters = [
   { chapter: { n: 2 }, levels: [{ id: '2-1', notebook: [
@@ -32,4 +32,17 @@ test('fill and fallback card', () => {
   const st = chapters[0].levels[0].notebook[1];
   assert.equal(fillStatement(chapters[0].levels[0].notebook[0], (x) => `[${x}]`), 'AMPA is [fast], NMDA is [slow].');
   assert.deepEqual(cardFor(st), { q: 'A cell uses ___ transmitter.', a: 'one' });
+});
+
+test('an observed experiment becomes a card after the level\'s statements', () => {
+  const lv = { id: '3-4', notebook: [{ id: '3-4-a', text: 'x {0}', blanks: [{ answer: 'y', options: ['y'] }] }],
+    experiment: { id: '3-4-x', question: 'Slower inhibition: the rhythm…', options: ['stops', 'slows'], answer: 1, card: { q: 'Longer GABA-A?', a: 'It slows' } } };
+  const ch = [{ chapter: { n: 3 }, levels: [lv] }];
+  assert.deepEqual(entriesOf(lv).map((e) => [e.kind, e.id]), [['statement', '3-4-a'], ['experiment', '3-4-x']]);
+  assert.deepEqual(makeCards(ch, { '3-4-a': true }).map((c) => c.id), ['3-4-a']);
+  const cards = makeCards(ch, { '3-4-a': true, '3-4-x': true });
+  assert.deepEqual(cards[1], { id: '3-4-x', q: 'Longer GABA-A?', a: 'It slows', tags: 'Biology::Neuro::FireTogether::Ch3' });
+  assert.deepEqual(makeCards(ch, { '3-4-x': true }, { exclude: ['3-4-x'] }), []);
+  // without its own card: the question and the right option
+  assert.deepEqual(experimentCard({ question: 'Q?', options: ['a', 'b'], answer: 0 }), { q: 'Q?', a: 'a' });
 });

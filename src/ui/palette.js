@@ -32,7 +32,7 @@ export function renderLeft(col, ctx) {
   function draw() {
     fill(list);
     const pal = level.palette || {};
-    const keys = ['cells', 'receptors', 'channels', 'rules', ...Object.keys(pal).filter((k) => !['cells', 'receptors', 'channels', 'rules', 'drugs', 'max', 'stp', 'delays'].includes(k) && Array.isArray(pal[k])), 'drugs'];
+    const keys = ['cells', 'receptors', 'channels', 'rules', ...Object.keys(pal).filter((k) => !['cells', 'receptors', 'channels', 'rules', 'drugs', 'max', 'stp', 'delays', 'maps'].includes(k) && Array.isArray(pal[k])), 'drugs'];
     for (const k of keys) {
       const ids = (pal[k] || []).filter((id) => typeof id === 'string');
       if (!ids.length) continue;
@@ -77,6 +77,7 @@ export function renderLeft(col, ctx) {
   draw();
   return {
     redraw: draw,
+    showCard(id) { setCard(id); cardSlot.scrollIntoView?.({ block: 'nearest' }); },
     setTestStatus(statuses) {
       fill(jobTests, ...level.tests.map((t, i) => h('span', { class: statuses?.[i] ?? '' }, t.name)));
     },

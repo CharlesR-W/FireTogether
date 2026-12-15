@@ -2,7 +2,7 @@
 // sidebar to the store, and handles keyboard shortcuts.
 import { h, fill, toast } from './dom.js';
 import { state, on, edit, commit, undo, redo, select, run, newId, referenceScore, countScore, ruleName, persist } from './store.js';
-import { levelRec, completeStatement } from '../game/save.js';
+import { levelRec, completeStatement, recordExperiment } from '../game/save.js';
 import { createCanvas } from './canvas.js';
 import { renderLeft } from './palette.js';
 import { synapsePopover, inspector, allowedReceptors } from './inspector.js';
@@ -11,11 +11,21 @@ import { renderRuler } from './ruler.js';
 import { createSidebar } from './sidebar.js';
 import { openDebrief } from './debrief.js';
 import { nextLevel } from './progress.js';
+import { shortName } from './theme.js';
 
 const views = {};
 async function loadView(id) {
   if (!(id in views)) views[id] = import(`./views/${id}.js`).catch((e) => { console.error(`view ${id}:`, e); return null; });
   return views[id];
+}
+
+/** "antagonist · D2": what a drug does and where, from its params. */
+function drugWhat(P, p) {
+  const tx = { da: 'dopamine', ne: 'noradrenaline', '5ht': 'serotonin', ach: 'acetylcholine', glu: 'glutamate', gaba: 'GABA', nav: 'sodium channels' };
+  const cls = p.params?.class === 'pam' ? 'booster' : p.params?.class || '';
+  const onReceptor = ['agonist', 'antagonist', 'pam'].includes(p.params?.class);
+  const tg = (p.params?.targets || []).map((t) => (onReceptor && P[t] ? shortName(P[t]) : tx[t] || (P[t] ? shortName(P[t]) : t))).join(', ');
+  return [cls, tg].filter(Boolean).join(' · ');
 }
 
 export function mountLevel(root, app) {
@@ -28,8 +38,9 @@ export function mountLevel(root, app) {
   const redoBtn = h('button', { class: 'btn small', type: 'button', title: 'Redo (Ctrl+Shift+Z)' }, 'Redo');
   const resetBtn = h('button', { class: 'btn small', type: 'button', title: 'Start again from the job’s parts' }, 'Clear');
   const runBtn = h('button', { class: 'btn go', type: 'button', title: 'Ctrl+Enter', 'data-act': 'run' }, '▶ Run tests');
+  const drugBar = h('div', { class: 'drugbar' });
   const canvasPanel = h('section', { class: 'panel canvas-panel' },
-    h('div', { class: 'panel-head' }, h('h3', null, 'Build canvas', counts), resetBtn, undoBtn, redoBtn, runBtn), canvasWrap);
+    h('div', { class: 'panel-head' }, h('h3', null, 'Build canvas', counts), resetBtn, undoBtn, redoBtn, runBtn), drugBar, canvasWrap);
   const scopePanel = h('section', { class: 'panel scope-panel' });
   const rulerPanel = h('section', { class: 'panel ruler-panel' });
   const centre = h('div', { class: 'col centre' }, canvasPanel, scopePanel, rulerPanel);
@@ -139,12 +150,33 @@ export function mountLevel(root, app) {
   const leftView = renderLeft(left, {
     parts: P, level: lv, chapters: state.src.chapters, build: () => state.build,
     canvas: () => canvas, onPlace: place,
-    onToggleDrug: (id) => { refuse(edit((b) => { b.drugs = b.drugs || []; const k = b.drugs.indexOf(id); if (k >= 0) b.drugs.splice(k, 1); else b.drugs.push(id); })); leftView.redraw(); },
+    onToggleDrug: toggleDrug,
   });
+  function toggleDrug(id) {
+    refuse(edit((b) => { b.drugs = b.drugs || []; const k = b.drugs.indexOf(id); if (k >= 0) b.drugs.splice(k, 1); else b.drugs.push(id); }));
+    leftView.redraw();
+  }
+  // chapter 6: the drugs on offer, as a row of switches above the canvas
+  function drawDrugs() {
+    const ids = (lv.palette?.drugs || []).filter((id) => P[id]);
+    drugBar.hidden = !ids.length;
+    if (!ids.length) return;
+    const given = new Set(state.build.drugs || []);
+    fill(drugBar, h('span', { class: 'k' }, 'Drugs'), ...ids.map((id) => {
+      const p = P[id], on = given.has(id);
+      const b = h('button', { class: `drug${on ? ' on' : ''}`, type: 'button', 'data-drug': id, title: `${p.name}: ${p.card || p.blurb || ''}\n\nClick to ${on ? 'withdraw' : 'give'}.` },
+        h('span', { class: 'box' }), h('b', null, p.name), h('span', { class: 'cls' }, drugWhat(P, p)));
+      b.addEventListener('click', () => { toggleDrug(id); leftView.showCard?.(id); });
+      return b;
+    }));
+    // one row only: drop the class · target notes if they do not fit (they stay in the tooltip)
+    drugBar.classList.remove('compact');
+    if (drugBar.scrollHeight > 34) drugBar.classList.add('compact');
+  }
 
   const scope = createScope(scopePanel, {
     parts: P, level: lv, build: () => state.build, out: () => state.out, stale: () => state.stale,
-    viewTest: () => state.viewTest, shown,
+    viewTest: () => state.viewTest, shown, running: () => running,
     onPickTest: (i) => { state.viewTest = i; scope.render(); canvas.render(); },
     view: (box, res) => loadView(lv.view).then((mod) => mod?.render(box, { level: lv, test: lv.tests[state.viewTest], result: state.stale ? null : res?.result, ports: ports() })),
   });
@@ -159,25 +191,45 @@ export function mountLevel(root, app) {
     onReveal: () => debrief(),
   });
 
+  let modal = null, running = false, runTimer = null, debriefTimer = null, dead = false;
   function debrief() {
+    if (dead) return;
+    modal?.close();
     const nx = nextLevel(state.src.levels, lv.id);
-    openDebrief({ level: lv, parts: P, score: state.out?.score || levelRec(state.save, lv.id).best, ref: state.refScore[lv.id],
+    modal = openDebrief({ onClose: () => { modal = null; }, level: lv, parts: P, score: state.out?.score || levelRec(state.save, lv.id).best, ref: state.refScore[lv.id],
       done: (id) => !!state.save.notebook[id],
       onComplete: (id) => { completeStatement(state.save, id); persist(true); app.refreshTop(); },
+      runTest: state.src.runTest, m: state.src.m,
+      onExperiment: (r) => { recordExperiment(state.save, lv.id, lv.experiment.id, r); persist(true); app.refreshTop(); },
       next: nx, onNext: () => app.openLevel(nx.id), onMap: () => app.show('map') });
+  }
+
+  // Runs block the page, so the button first shows "Running…" and the browser
+  // paints it; FT.run() (tools) calls doRun directly and gets the output back.
+  function startRun() {
+    if (running || dead) return;
+    closeFloat();
+    running = true; runBtn.disabled = true; runBtn.textContent = 'Running…'; runBtn.classList.add('running');
+    scope.render();
+    const go = () => { runTimer = null; if (!dead) doRun(); };
+    if (document.hidden) { runTimer = setTimeout(go, 0); return; }
+    runTimer = setTimeout(() => requestAnimationFrame(() => { runTimer = setTimeout(go, 0); }), 0);
   }
 
   function doRun() {
     closeFloat();
-    runBtn.disabled = true;
-    const { out, newlySolved } = run();
-    runBtn.disabled = false;
+    running = true; runBtn.disabled = true;
+    let out, newlySolved = false;
+    try { ({ out, newlySolved } = run()); } finally {
+      running = false; runBtn.disabled = false; runBtn.textContent = '▶ Run tests'; runBtn.classList.remove('running');
+    }
     if (out.errors?.length) refuse(out.errors[0]);
     if (out.pass && state.refScore[lv.id] === undefined) referenceScore(lv);
     leftView.setTestStatus(out.tests.map((t) => (t.pass ? 'pass' : 'fail')));
     renderAll();
-    const unfinished = (lv.notebook || []).some((st) => !state.save.notebook[st.id]);
-    if (out.pass && (newlySolved || unfinished)) setTimeout(debrief, 350);
+    const unfinished = (lv.notebook || []).some((st) => !state.save.notebook[st.id]) || (lv.experiment?.id && !state.save.notebook[lv.experiment.id]);
+    clearTimeout(debriefTimer);
+    if (out.pass && (newlySolved || unfinished)) debriefTimer = setTimeout(debrief, 350);
     else if (out.pass) toast('All tests pass.', 'info');
     return out;
   }
@@ -190,7 +242,7 @@ export function mountLevel(root, app) {
     undoBtn.disabled = !state.past.length; redoBtn.disabled = !state.future.length;
     canvas.render(); scope.render(); sidebar.render();
     renderRuler(rulerPanel, { parts: P, level: lv, build: state.build });
-    drawInspector();
+    drawInspector(); drawDrugs();
   }
   function emitLocal() { renderAll(); }
 
@@ -202,14 +254,14 @@ export function mountLevel(root, app) {
 
   undoBtn.addEventListener('click', () => { undo(); });
   redoBtn.addEventListener('click', () => { redo(); });
-  runBtn.addEventListener('click', doRun);
+  runBtn.addEventListener('click', startRun);
   resetBtn.addEventListener('click', () => { commit(JSON.parse(JSON.stringify(lv.start)), { check: false }); state.selection = null; renderAll(); });
 
   const onKey = (e) => {
     if (state.screen !== 'level' || document.querySelector('.modal-back')) return;
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName);
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key === 'Enter') { e.preventDefault(); doRun(); }
+    if (mod && e.key === 'Enter') { e.preventDefault(); startRun(); }
     else if (mod && (e.key === 'z' || e.key === 'Z') && e.shiftKey) { e.preventDefault(); redo(); }
     else if (mod && (e.key === 'z' || e.key === 'Z')) { e.preventDefault(); undo(); }
     else if (mod && e.key === 'y') { e.preventDefault(); redo(); }
@@ -224,6 +276,10 @@ export function mountLevel(root, app) {
   renderAll();
   return {
     run: doRun,
-    destroy() { off(); document.removeEventListener('keydown', onKey); ro.disconnect(); closeFloat(); },
+    destroy() {
+      dead = true;
+      off(); document.removeEventListener('keydown', onKey); ro.disconnect(); closeFloat();
+      clearTimeout(runTimer); clearTimeout(debriefTimer); modal?.close(); scope.destroy?.();
+    },
   };
 }

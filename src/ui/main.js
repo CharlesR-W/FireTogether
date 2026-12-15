@@ -9,23 +9,45 @@ import { mountLevel } from './level.js';
 import { mountMap } from './map.js';
 import { mountNotebook } from './notebook.js';
 import { levelStatus } from './progress.js';
+import { entriesOf } from '../game/cards.js';
+import { openHelp, startTour } from './help.js';
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById('app');
 const top = h('header', { class: 'topbar' });
 const screen = h('div', { class: 'screen' });
-let current = null;
+let current = null, tour = null;
+
+/** Notebook ids that belong to a level that still exists (a save may hold old ones). */
+const knownEntries = () => new Set(state.src.levels.flatMap((l) => entriesOf(l).map((e) => e.id)));
 
 const app = {
   state, persist,
   show(name) {
-    current?.destroy?.(); current = null;
+    tour?.stop(); tour = null;
+    try { current?.destroy?.(); } catch (e) { console.error(e); }
+    current = null;
+    document.querySelectorAll('.modal-back, .float').forEach((x) => x.remove());
     state.screen = name;
-    if (name === 'map') mountMap(screen, app);
-    if (name === 'notebook') mountNotebook(screen, app);
-    if (name === 'level') current = mountLevel(screen, app);
+    try {
+      if (name === 'map') mountMap(screen, app);
+      if (name === 'notebook') mountNotebook(screen, app);
+      if (name === 'level') current = mountLevel(screen, app);
+    } catch (e) {
+      // a level whose data the interface cannot draw must not take the page with it
+      console.error(e);
+      current = null;
+      const back = h('button', { class: 'btn go', type: 'button' }, 'Back to the map');
+      back.addEventListener('click', () => app.show('map'));
+      fill(screen, h('main', { class: 'screen-error panel' }, h('h3', null, 'This screen could not be drawn'),
+        h('p', null, name === 'level' ? `Level ${state.level?.id} has something the interface cannot show. Your save is untouched.` : 'Your save is untouched.'),
+        h('pre', null, String(e.stack || e.message).split('\n').slice(0, 6).join('\n')), back));
+    }
     app.refreshTop();
     syncUrl();
+    if (name === 'level' && current && !state.save.settings.tourDone && !params.has('ref') && state.level === firstLevel()) {
+      tour = startTour(() => { state.save.settings.tourDone = true; persist(); tour = null; });
+    }
   },
   openLevel(id, { ref = false } = {}) {
     const lv = state.src.levelById(id);
@@ -37,7 +59,8 @@ const app = {
     return true;
   },
   refreshTop() {
-    const nb = Object.keys(state.save.notebook).length;
+    const known = knownEntries();
+    const nb = Object.keys(state.save.notebook).filter((id) => known.has(id)).length;
     const link = (label, fn) => { const b = h('button', { class: 'link', type: 'button' }, label); b.addEventListener('click', fn); return b; };
     const brand = h('span', { class: 'brand' }, 'FIRE TOGETHER');
     brand.addEventListener('click', () => app.show('map'));
@@ -46,9 +69,21 @@ const app = {
       h('span', { class: 'spacer' }),
       state.src.mock ? h('span', { class: 'mockflag', title: 'Some modules are not ready; showing development stand-ins' }, 'mock data') : null,
       link('Map', () => app.show('map')),
-      link(`Notebook (${nb})`, () => app.show('notebook')));
+      link(`Notebook (${nb})`, () => app.show('notebook')),
+      helpBtn());
   },
 };
+
+function helpBtn() {
+  const b = h('button', { class: 'help-btn', type: 'button', title: 'How to play (?)', 'aria-label': 'Help' }, '?');
+  b.addEventListener('click', () => openHelp());
+  return b;
+}
+const firstLevel = () => state.src.chapters.find((c) => c.levels?.length && c.chapter.n > 0)?.levels[0] || state.src.levels[0];
+document.addEventListener('keydown', (e) => {
+  if (e.key !== '?' || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName) || document.querySelector('.modal-back')) return;
+  e.preventDefault(); openHelp();
+});
 
 function syncUrl() {
   const p = new URLSearchParams();
@@ -79,6 +114,7 @@ window.FT = {
   state: () => ({ screen: state.screen, level: state.level?.id ?? null, build: state.build, out: state.out, selection: state.selection, save: state.save, mock: state.src?.mock }),
   show: (name) => app.show(name),
   level: () => state.level,
+  levelEntries: () => [...knownEntries()],
   levels: () => state.src.levels.map((l) => ({ id: l.id, title: l.title, engine: l.engine || 'spiking', chapter: l.chapterN, view: l.view || null })),
 };
 

@@ -29,7 +29,7 @@ function chips(options, value, onPick, cls = () => '') {
 const row = (k, ...kids) => h('div', { class: 'row' }, h('span', { class: 'k' }, k), h('span', { class: 'opts' }, ...kids));
 
 /** The option rows shared by the popover and the edge inspector. */
-function edgeOptions(parts, level, spec, set, allowed) {
+function edgeOptions(parts, level, spec, set, allowed, ends = {}) {
   const pal = level.palette || {};
   const rcls = (id) => { const c = receptorColour(parts[id]); return c === '#5aa9ff' ? 'inh' : c === '#b58cff' ? 'mod' : 'exc'; };
   const rows = [
@@ -37,14 +37,29 @@ function edgeOptions(parts, level, spec, set, allowed) {
   ];
   // 'weights' house rule: no one sets the weights, so strength is not offered
   if (fixedStrength(level) == null) rows.push(row('strength', ...chips([[1, '1'], [2, '2'], [3, '3']], spec.strength, (v) => set({ strength: v }))));
+  else rows.push(row('strength', h('span', { class: 'fixednote' }, `${fixedStrength(level)}, the same for all. No one sets the weights here: learning does.`)));
   const stps = pal.stp === true ? STP : Array.isArray(pal.stp) && pal.stp.length ? STP.filter(([v]) => v === 'none' || pal.stp.includes(v)) : null;
   if (stps) rows.push(row('short-term', ...chips(stps, spec.stp || 'none', (v) => set({ stp: v }))));
   // learning rules that suit this receptor's sign (rule.params.on: 'exc' | 'inh' | 'any')
   const rules = (pal.rules || []).filter((id) => ruleFits(parts, id, spec.receptor));
   if (pal.rules?.length) rows.push(row('learning', ...chips([['none', 'none'], ...rules.map((id) => [id, shortName(parts[id])])], spec.rule || 'none', (v) => set({ rule: v }))));
+  // projections between populations of several units: how unit maps to unit
+  const nf = unitsOf(parts, ends.from), nt = unitsOf(parts, ends.to);
+  if (pal.maps?.length && (nf > 1 || nt > 1)) {
+    const auto = nf === 1 || nt === 1 ? 'all' : nf === nt && ends.from !== ends.to ? 'topo' : 'all';
+    rows.push(row('map', ...chips(pal.maps.filter((m) => MAPS[m]).map((m) => [m, MAPS[m][0]]), spec.map || auto, (v) => set({ map: v }))));
+    rows.push(h('div', { class: 'note' }, MAPS[spec.map || auto]?.[1] || ''));
+  }
   if (pal.delays?.length) rows.push(row('delay', ...chips(pal.delays.map((d) => [d, `${d} ms`]), spec.delay ?? 1, (v) => set({ delay: v }))));
   return rows;
 }
+
+const MAPS = {
+  topo: ['matched', 'Each unit talks to its own partner: unit 1 to unit 1, and so on.'],
+  all: ['to all', 'Each unit gets the average of all the sending units.'],
+  random: ['scattered', 'Each unit gets a fixed random handful of the sending units.'],
+};
+const unitsOf = (parts, n) => (n ? n.opts?.units ?? parts[n.type]?.params?.units ?? 1 : 1);
 
 function ruleFits(parts, rule, receptor) {
   const on = parts[rule]?.params?.on;
@@ -84,7 +99,7 @@ export function synapsePopover(ctx) {
     fill(el,
       h('div', { class: 'title' }, `${name(parts, from)} → ${name(parts, to)}`),
       daleNote(parts, from, allowed),
-      ...edgeOptions(parts, level, spec, (patch) => { Object.assign(spec, patch); draw(); }, allowed),
+      ...edgeOptions(parts, level, spec, (patch) => { Object.assign(spec, patch); draw(); }, allowed, { from, to }),
       h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '9px' } }, cancel, add));
   };
   draw();
@@ -162,7 +177,7 @@ export function inspector(ctx) {
   const set = (patch) => ctx.onEdit((b) => Object.assign(b.edges.find((x) => x.id === e.id), patch));
   fill(el,
     h('div', { class: 'title' }, `${name(parts, from)} → ${name(parts, to)}`, close),
-    ...(fixedEdge ? [] : edgeOptions(parts, level, e, set, allowed)),
+    ...(fixedEdge ? [] : edgeOptions(parts, level, e, set, allowed, { from, to })),
     parts[e.receptor] ? h('div', { style: { marginTop: '6px' } }, partCard(parts, e.receptor)) : null,
     e.rule && e.rule !== 'none' && parts[e.rule] ? h('div', { style: { marginTop: '4px' } }, partCard(parts, e.rule)) : null,
     h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '8px' } }, fixedEdge ? h('span', { class: 'dim', style: { fontSize: '11px' } }, 'Part of the job: fixed') : del));

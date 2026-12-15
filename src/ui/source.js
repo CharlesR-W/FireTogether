@@ -2,7 +2,7 @@
 // usable, the development mock otherwise (or always, with ?mock).
 //   const src = await loadSource();
 //   ?dev (real modules) also lists the development smoke-test levels.
-//   src.parts, src.chapters, src.levels, src.levelById, src.runLevel, src.validate, src.mock
+//   src.parts, src.chapters, src.levels, src.levelById, src.runLevel, src.runTest, src.m, src.validate, src.mock
 import * as mock from './dev-mock.js';
 
 async function tryImport(path) {
@@ -29,10 +29,12 @@ export async function loadSource({ forceMock = false, dev = false } = {}) {
   const levels = chapters.flatMap((c) => (c.levels || []).map((l) => Object.assign(l, { chapterN: c.chapter.n })));
   const isMockLevel = (l) => !l.realEngine && mock.mockChapters.some((c) => c.levels.includes(l));
   const runLevel = (level, build) => (!realRun || isMockLevel(level) ? mock.mockRunLevel(level, build, parts) : realRun(level, build));
+  const realTest = typeof runMod?.runTest === 'function' ? runMod.runTest : null;
+  const runTest = (level, test, build) => (!realTest || isMockLevel(level) ? mock.mockRunTest(level, test, build, parts) : realTest(level, test, build));
   const realVal = typeof valMod?.validate === 'function' ? valMod.validate : null;
   const validate = (level, build) => {
     const v = !realVal || isMockLevel(level) ? mock.mockValidate(level, build, parts) : realVal(level, build);
     return Array.isArray(v) ? v : v?.errors || [];
   };
-  return { parts, chapters, levels, levelById: (id) => levels.find((l) => l.id === id), runLevel, validate, mock: useMock };
+  return { parts, chapters, levels, levelById: (id) => levels.find((l) => l.id === id), runLevel, runTest, m: runMod?.m || {}, validate, mock: useMock };
 }

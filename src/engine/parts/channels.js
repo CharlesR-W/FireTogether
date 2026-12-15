@@ -8,7 +8,7 @@ export default {
   kca: {
     kind: 'channel',
     name: 'K(Ca) channel',
-    blurb: 'slows firing over a long burst',
+    blurb: 'potassium, opened by calcium from spikes',
     card: 'A potassium channel opened by the calcium that enters with each spike. Calcium builds up during a long burst, so the cell fires more and more slowly: it adapts. This is what makes a regular-spiking pyramidal cell.',
     where: 'pyramidal cells, motor neurons, most cells that adapt',
     tau: 300, tauLabel: '~300 ms',
@@ -17,7 +17,7 @@ export default {
   kv3: {
     kind: 'channel',
     name: 'Kv3 channel',
-    blurb: 'very brief spikes, fast recovery',
+    blurb: 'potassium that opens and shuts very fast',
     card: 'A fast potassium channel that ends each spike in a fraction of a millisecond. The sodium channels recover almost at once, so the cell can fire again within a millisecond or two and follow input above 200 Hz without tiring. Fast-spiking PV basket cells are full of it.',
     where: 'PV basket cells, auditory brainstem',
     tau: 0.5, tauLabel: '<1 ms',
@@ -26,7 +26,7 @@ export default {
   t: {
     kind: 'channel',
     name: 'T-type Ca channel',
-    blurb: 'rebound burst after inhibition',
+    blurb: 'calcium, inactivated at rest',
     card: 'A calcium channel that is shut (inactivated) at rest. A long stretch of hyperpolarisation, 50 to 100 ms or more, makes it ready again; when the inhibition ends it opens, gives a broad calcium spike, and the cell fires a burst on top. A brief dip does not do it.',
     where: 'thalamic relay cells, reticular nucleus, inferior olive',
     tau: 100, tauLabel: '20–100 ms',

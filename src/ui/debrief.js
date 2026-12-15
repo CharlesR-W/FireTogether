@@ -1,12 +1,15 @@
-// After a solve: the reveal panel, then the debrief statements one at a time.
+// After a solve: the reveal panel, the experiment (if the level has one and it
+// has not been done), then the debrief statements one at a time.
 // Each blank is a drop-down; a wrong choice shakes and resets; a completed
 // statement is saved to the notebook.
 import { h, fill } from './dom.js';
 import { glyphIcon } from './theme.js';
 import { fillStatement } from '../game/cards.js';
+import { experimentStep } from './experiment.js';
 
 export function openDebrief(ctx) {
-  // ctx: { level, parts, score, ref, done(id) -> bool, onComplete(id), next: level|null, onNext(), onClose() }
+  // ctx: { level, parts, score, ref, done(id) -> bool, onComplete(id), next: level|null, onNext(), onClose(),
+  //        runTest(level, test, build), m, onExperiment({ picked, right }) }
   const { level } = ctx;
   const box = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' });
   const back = h('div', { class: 'modal-back' }, box);
@@ -14,16 +17,27 @@ export function openDebrief(ctx) {
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', onKey);
   document.body.append(back);
-  function close() { document.removeEventListener('keydown', onKey); back.remove(); ctx.onClose?.(); }
+  let expRun = null;
+  function close() { expRun?.cancel(); document.removeEventListener('keydown', onKey); back.remove(); ctx.onClose?.(); }
 
   const stmts = level.notebook || [];
   const todo = stmts.filter((st) => !ctx.done(st.id));
+  const exp = level.experiment;
+  const expTodo = !!(exp?.id && level.reference && exp.build && ctx.runTest && !ctx.done(exp.id));
+  const afterLabel = () => (todo.length ? `Debrief: ${todo.length} statement${todo.length > 1 ? 's' : ''} →` : ctx.next ? 'Next level →' : 'Back to the map');
+  const afterReveal = () => (expTodo ? experiment() : todo.length ? statement(0) : finish());
+
+  function experiment() {
+    expRun = experimentStep(box, { level, parts: ctx.parts, runTest: ctx.runTest, m: ctx.m,
+      onRecord: (r) => ctx.onExperiment?.(r), doneLabel: afterLabel(), onLater: close,
+      onDone: () => { box.classList.remove('wide'); todo.length ? statement(0) : finish(); } });
+  }
 
   function reveal() {
     const sc = ctx.score, ref = ctx.ref;
     const cmp = (k, label) => h('span', null, `${label} `, h('b', { class: 'mono' }, sc?.[k] ?? '—'), ref?.[k] != null ? h('span', { class: 'dim mono' }, ` / brain ${ref[k]}`) : null);
-    const go = h('button', { class: 'btn go', type: 'button' }, todo.length ? `Debrief: ${todo.length} statement${todo.length > 1 ? 's' : ''} →` : ctx.next ? 'Next level →' : 'Back to the map');
-    go.addEventListener('click', () => (todo.length ? statement(0) : finish()));
+    const go = h('button', { class: 'btn go', type: 'button' }, expTodo ? 'Debrief: an experiment →' : afterLabel());
+    go.addEventListener('click', afterReveal);
     const stay = h('button', { class: 'btn', type: 'button' }, 'Stay on this level');
     stay.addEventListener('click', close);
     fill(box,
