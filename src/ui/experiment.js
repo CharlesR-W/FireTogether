@@ -1,9 +1,10 @@
 // The experiment step of the debrief (DESIGN.md §5): predict, then see.
 // The player picks an answer; both the brain's version (level.reference) and the
 // altered build (experiment.build) are run on one of the level's tests and shown
-// one above the other. Right or wrong, the observation goes into the notebook.
+// one above the other, named, on the same scales. Right or wrong, the observation
+// goes into the notebook. The plots are static in this release (plotResult).
 import { h, fill } from './dom.js';
-import { plotResult, readoutEls, legendEls, resolveShow } from './scope.js';
+import * as scope from './scope.js';
 import { shortName } from './theme.js';
 import { givenDrugs, drugText, doseLabel } from './drugs.js';
 
@@ -75,42 +76,56 @@ function readoutsFor(exp, run, level, test, build, m, portsOf) {
 }
 
 /**
- * Show the experiment in `box` (the modal). ctx: { level, parts, runTest, m, onRecord({picked, right}), onDone(), doneLabel, onLater() }
- * Returns { cancel } so a closed modal stops a pending run.
+ * Show the experiment in `box` (the debrief sheet).
+ * ctx: { level, parts, runTest, m, onRecord({picked, right}), onDone(), doneLabel, onLater(), skip?: Element }
+ * Returns { cancel } so a closed sheet stops a pending run.
  */
 export function experimentStep(box, ctx) {
   const { level, parts } = ctx;
   const exp = level.experiment;
   const test = level.tests?.[exp.test ?? 0] || level.tests?.[0];
-  let cancelled = false, timer = null;
+  let cancelled = false, timer = null, ro = null, frame = 0;
   const changed = exp.label || describeChange(level.reference, exp.build, parts, level.palette?.doses);
 
-  const opts = h('div', { class: 'exp-opts', role: 'radiogroup' });
-  const status = h('div', { class: 'exp-status dim' }, 'Pick what you think will happen. Then the experiment runs.');
-  const stage = h('div', { class: 'exp-stage' });
+  const opts = h('div', { class: 'exp-opts', role: 'radiogroup', 'aria-label': 'Your prediction' });
+  const status = h('div', { class: 'exp-status muted', role: 'status' }, 'Pick what you think will happen. Then both versions run.');
+  const notes = h('div', { class: 'exp-notes' });
   const later = h('button', { class: 'btn', type: 'button' }, 'Later');
   later.addEventListener('click', () => ctx.onLater());
   const go = h('button', { class: 'btn go', type: 'button', disabled: true }, ctx.doneLabel);
-  go.addEventListener('click', () => ctx.onDone());
+  go.addEventListener('click', () => { stop(); ctx.onDone(); });
   const btns = (exp.options || []).map((o, i) => {
-    const b = h('button', { class: 'exp-opt', type: 'button', role: 'radio', 'data-opt': i }, o);
+    const b = h('button', { class: 'exp-opt', type: 'button', role: 'radio', 'aria-checked': 'false', 'data-opt': i }, o);
     b.addEventListener('click', () => pick(i));
     return b;
   });
   opts.append(...btns);
 
+  const question = h('h2', { id: 'debrief-title', class: 'exp-q', title: exp.question }, exp.question);
+  const pa = panel("Brain's version", 'ref'), pb = panel(`Changed: ${changed}`, 'alt');
+  const stage = h('div', { class: 'exp-stage' }, pa.el, pb.el);
+  const top = h('div', { class: 'exp-top' }, h('div', { class: 'exp-change' }, h('span', { class: 'k' }, 'Changed'), ' ', changed), opts, status);
+
+  box.className = 'modal sheet exp wide';
   fill(box,
-    h('div', { class: 'kicker' }, 'Experiment · predict, then look'),
-    h('h2', null, exp.question),
-    h('div', { class: 'exp-change' }, h('span', { class: 'kicker' }, 'Changed'), ' ', changed),
-    opts, status, stage,
-    h('div', { class: 'actions' }, later, go));
-  box.classList.add('wide');
+    h('header', { class: 'sheet-head' }, h('div', { class: 'kicker' }, `${level.id} ${level.title} · Experiment · predict, then look`), question),
+    h('div', { class: 'sheet-body exp-body' }, top, notes, stage),
+    h('footer', { class: 'sheet-actions' }, later, h('span', { class: 'spacer' }), ctx.skip || null, go));
   btns[0]?.focus();
+
+  function panel(title, cls) {
+    const plot = h('div', { class: 'exp-plot' }, h('div', { class: 'empty' }, 'Hidden until you predict.'));
+    const readouts = h('div', { class: 'readouts' });
+    const legend = h('div', { class: 'legend' });
+    const el = h('section', { class: `exp-panel ${cls}` },
+      h('div', { class: 'exp-head' }, h('h3', { class: 'exp-name' }, title), legend),
+      h('div', { class: 'exp-row' }, plot, readouts));
+    return { el, plot, readouts, legend, run: null, build: null };
+  }
 
   function pick(i) {
     if (btns.some((b) => b.disabled)) return;
-    btns.forEach((b, k) => { b.disabled = true; b.classList.toggle('picked', k === i); b.setAttribute('aria-checked', k === i); });
+    btns.forEach((b, k) => { b.disabled = true; b.classList.toggle('picked', k === i); b.setAttribute('aria-checked', String(k === i)); });
     fill(status, h('span', { class: 'runningline' }, 'Running both versions…'));
     // let the browser paint "running" before the simulations block it
     timer = setTimeout(() => requestAnimationFrame(() => { timer = setTimeout(() => { if (!cancelled) runBoth(i); }, 0); }), 30);
@@ -126,66 +141,62 @@ export function experimentStep(box, ctx) {
     // only an experiment that ran is an observation; otherwise offer to run it again
     const ran = !!(a.result && b.result);
     const saved = ran ? ctx.onRecord({ picked: i, right }) !== false : false;
-    // room for the rows the test shows; drawPair trims this if the modal would scroll
-    const nShow = resolveShow(level.reference, test.scope?.show).length;
-    const learns = (level.reference.edges || []).some((e) => e.rule && e.rule !== 'none');
-    const need = 110 + nShow * 12 + (learns ? 60 : 0);
-    const H = Math.round(Math.max(need, Math.min(260, (window.innerHeight - 470) / 2)));
-    const pa = panel("The brain's version", a, level.reference, H, 'ref'), pb = panel(`Changed: ${changed}`, b, exp.build, H, 'alt');
-    fill(stage, pa.el, pb.el);
-    drawPair(pa, pb);
-    fill(status,
-      right ? h('span', { class: 'ok' }, `Your prediction was right: ${exp.options[i]}.`)
-        : h('span', null, h('span', { class: 'bad' }, `You predicted “${exp.options[i]}”.`), ` In fact: ${exp.options[exp.answer]}.`),
-      ran ? h('span', { class: `small ${saved ? 'dim' : 'bad'}` }, saved ? ' Saved to your notebook ✓' : ' Added to your notebook, but this browser would not save it.') : null,
-      ran && exp.after ? h('p', { class: 'exp-after' }, exp.after) : null,
-      ran ? null : h('p', { class: 'exp-after' }, h('span', { class: 'bad' }, 'The experiment did not run, so it is not in your notebook yet. '), retryBtn(i)));
+    pa.run = a; pa.build = level.reference; pb.run = b; pb.build = exp.build;
+    for (const p of [pa, pb]) {
+      fill(p.readouts, ...(scope.readoutEls?.(readoutsFor(exp, p.run, level, test, p.build, ctx.m || {}, portsOf)) || []));
+      fill(p.plot, p.run.result ? null : h('div', { class: 'empty' }, `This version did not run: ${p.run.fail?.text || 'no result'}`));
+    }
+
+    // the answered question shrinks to one line; the full text, the change and
+    // the explanation sit under Details, which scrolls while the plots stay put
+    const verdict = right ? h('span', { class: 'ok' }, `Your prediction was right: ${exp.options[i]}.`)
+      : h('span', null, h('span', { class: 'bad' }, `You predicted “${exp.options[i]}”.`), ` In fact: ${exp.options[exp.answer]}.`);
+    const savedNote = ran ? h('span', { class: `small ${saved ? 'muted' : 'bad'}` }, saved ? ' Saved to your notebook ✓' : ' Added to your notebook, but this browser would not save it.') : null;
+    box.classList.add('answered');
+    top.remove();
+    const details = h('details', { class: 'exp-details' },
+      h('summary', null, verdict, savedNote, h('span', { class: 'more' }, 'Details')),
+      h('div', { class: 'exp-after' },
+        h('p', null, exp.question.replace(/…$/, ''), ' ', h('b', null, exp.options[exp.answer]), '.'),
+        h('p', { class: 'muted' }, 'Changed: ', changed),
+        ran && exp.after ? h('p', null, exp.after) : null));
+    // open by default where there is room for it beside the plots
+    if (window.innerHeight >= 620) details.open = true;
+    details.addEventListener('toggle', () => schedule());
+    fill(notes, details,
+      ran ? null : h('p', { class: 'exp-retry' }, h('span', { class: 'bad' }, 'The experiment did not run, so it is not in your notebook yet. '), retryBtn(i)));
+    schedule();
+    if (!ro && typeof ResizeObserver === 'function') { ro = new ResizeObserver(() => schedule()); ro.observe(stage); }
     go.disabled = false; go.focus();
   }
 
   function retryBtn(i) {
     const b = h('button', { class: 'btn small', type: 'button' }, 'Run it again');
     b.addEventListener('click', () => {
-      fill(stage); fill(status, h('span', { class: 'runningline' }, 'Running both versions…'));
+      b.disabled = true; fill(b, 'Running both versions…');
       timer = setTimeout(() => requestAnimationFrame(() => { timer = setTimeout(() => { if (!cancelled) runBoth(i); }, 0); }), 30);
     });
     return b;
   }
 
-  function panel(title, run, build, H, cls) {
-    const box2 = h('div', { class: `exp-panel ${cls}` });
-    const head = h('div', { class: 'exp-head' }, title);
-    const plot = h('div', { class: 'exp-plot', style: { height: `${H}px` } });
-    // every readout, scrolling beside the plot if there are more than fit
-    const ro = h('div', { class: 'readouts', style: { maxHeight: `${H}px` } }, ...readoutEls(readoutsFor(exp, run, level, test, build, ctx.m || {}, portsOf)));
-    const leg = h('div', { class: 'legend' });
-    box2.append(head, h('div', { class: 'exp-body' }, plot, ro), leg);
-    if (!run.result) plot.append(h('div', { class: 'empty' }, `This version did not run: ${run.fail?.text || 'no result'}`));
-    return { el: box2, plot, ro, leg, run, build, H };
+  function schedule() { cancelAnimationFrame(frame); frame = requestAnimationFrame(drawPair); }
+
+  /** Draw both plots in the room the sheet gives them, with the same label
+   *  width and rate scale, so they compare by eye. One legend serves both. */
+  function drawPair() {
+    if (cancelled || !scope.plotResult) return;
+    const live = [pa, pb].filter((p) => p.run?.result);
+    const size = (p) => [Math.max(240, Math.floor(p.plot.clientWidth)), Math.max(90, Math.floor(p.plot.clientHeight))];
+    const draw = (p, o = {}) => { const [W, H] = size(p); return scope.plotResult({ W, H, result: p.run.result, test, level, build: p.build, parts, ids: scope.resolveShow?.(p.build, test.scope?.show), ...o }); };
+    try {
+      const first = live.map((p) => draw(p));
+      const L = Math.max(...first.map((q) => q.L)), his = first.map((q) => q.hi).filter((x) => x != null);
+      const hi = his.length ? Math.max(...his) : undefined;
+      if (first.length && scope.legendEls) fill(pa.legend, ...scope.legendEls(first[first.length - 1]));
+      live.forEach((p) => fill(p.plot, draw(p, { L, hi }).svg));
+    } catch (e) { console.error(e); for (const p of live) fill(p.plot, h('div', { class: 'empty' }, `Could not draw: ${e.message}`)); }
   }
 
-  /** Draw both plots with the same label width and scale, so they compare by eye.
-   *  One legend serves both. If the modal would scroll, the plots give up height
-   *  (down to about three quarters of what they asked for) so it fits. */
-  function drawPair(pa, pb) {
-    requestAnimationFrame(() => {
-      if (cancelled) return;
-      const live = [pa, pb].filter((p) => p.run.result);
-      const draw = (p, o = {}) => plotResult({ W: p.plot.clientWidth || 600, H: p.H, result: p.run.result, test, level, build: p.build, parts, ids: resolveShow(p.build, test.scope?.show), ...o });
-      try {
-        const first = live.map((p) => draw(p));
-        const L = Math.max(...first.map((q) => q.L)), his = first.map((q) => q.hi).filter((x) => x != null);
-        const hi = his.length ? Math.max(...his) : undefined;
-        if (first.length) fill(pb.leg, ...legendEls(first[first.length - 1]));
-        const over = box.scrollHeight - box.clientHeight;
-        if (over > 0) for (const p of [pa, pb]) {
-          p.H = Math.max(Math.min(p.H, 120), Math.round(p.H * 0.74), p.H - Math.ceil(over / 2));
-          p.plot.style.height = `${p.H}px`; p.ro.style.maxHeight = `${p.H}px`;
-        }
-        live.forEach((p) => p.plot.append(draw(p, { L, hi }).svg));
-      } catch (e) { console.error(e); for (const p of live) p.plot.append(h('div', { class: 'empty' }, `Could not draw: ${e.message}`)); }
-    });
-  }
-
-  return { cancel() { cancelled = true; clearTimeout(timer); } };
+  function stop() { cancelled = true; clearTimeout(timer); cancelAnimationFrame(frame); ro?.disconnect(); ro = null; }
+  return { cancel: stop };
 }

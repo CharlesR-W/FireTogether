@@ -1,13 +1,13 @@
 // A part's card: name, blurb, card text, where, timescale. Used by the
 // palette, the inspector and the notebook's encyclopaedia.
 import { h } from './dom.js';
-import { glyphIcon, role, tauText, receptorColour } from './theme.js';
+import { C, glyphIcon, role, tauText, receptorColour } from './theme.js';
 
 const KIND = { cell: 'cell', channel: 'channel', receptor: 'receptor', rule: 'plasticity rule', population: 'population', modulator: 'modulator', drug: 'drug' };
 
 export function partColourClass(parts, id) {
   const p = parts[id] || {};
-  if (p.kind === 'receptor') { const c = receptorColour(p); return c === '#5aa9ff' ? 'inh' : c === '#b58cff' ? 'mod' : 'exc'; }
+  if (p.kind === 'receptor') { const c = receptorColour(p); return c === C.inh ? 'inh' : c === C.mod ? 'mod' : 'exc'; }
   if (p.kind === 'cell' || p.kind === 'population' || p.kind === 'modulator') return role(parts, id);
   if (p.kind === 'drug') return 'mod';
   return '';

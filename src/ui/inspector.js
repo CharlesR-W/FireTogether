@@ -1,8 +1,9 @@
-// Floating panels over the canvas: the new-synapse popover and the inspector
-// for a selected node or edge.
+// The synapse editor (for a new synapse) and the inspector for a selected node
+// or edge. Both return plain content elements; the shell mounts them in its rail.
 import { h, fill } from './dom.js';
-import { transmitterOf, tauText, shortName, receptorColour } from './theme.js';
+import { transmitterOf, tauText, shortName, receptorRole, nodeLabels } from './theme.js';
 import { partCard } from './partcard.js';
+import { state } from './store.js';
 
 const TX_NAME = { glu: 'glutamate', gaba: 'GABA', ach: 'acetylcholine', da: 'dopamine', ne: 'noradrenaline', '5ht': 'serotonin', inject: 'current', current: 'current' };
 // [value, chip label, -, what it does (tooltip, and the note under the row), short blurb (parts list)]
@@ -36,7 +37,7 @@ const row = (k, ...kids) => h('div', { class: 'row' }, h('span', { class: 'k' },
 /** The option rows shared by the popover and the edge inspector. */
 function edgeOptions(parts, level, spec, set, allowed, ends = {}) {
   const pal = level.palette || {};
-  const rcls = (id) => { const c = receptorColour(parts[id]); return c === '#5aa9ff' ? 'inh' : c === '#b58cff' ? 'mod' : 'exc'; };
+  const rcls = (id) => { const r = parts[id] ? receptorRole(parts[id]) : 'exc'; return r === 'input' ? 'exc' : r; };
   const rows = [
     row('receptor', ...chips(allowed.map((id) => [id, shortName(parts[id]), tauText(parts[id])]), spec.receptor, (v) => set({ receptor: v, ...(ruleFits(parts, spec.rule, v) ? {} : { rule: 'none' }) }), rcls)),
   ];
@@ -81,22 +82,23 @@ export function fixedStrength(level) {
   return (level.rules || []).includes('weights') ? level.palette?.strength ?? 1 : null;
 }
 
-function daleNote(parts, sender, allowed) {
+function daleNote(parts, sender, allowed, who = sender.label || parts[sender.type]?.name || sender.type) {
   const tx = transmitterOf(parts, sender);
-  const who = sender.label || parts[sender.type]?.name || sender.type;
   if (!allowed.length) return h('div', { class: 'note' }, `${who} releases ${TX_NAME[tx] || tx}, and this job has no receptor for it (Dale's principle).`);
   return h('div', { class: 'note' }, `${who} releases ${TX_NAME[tx] || tx}, so only these receptors (Dale's principle).`);
 }
 
 /**
- * Popover for a new synapse. ctx: { parts, level, host (positioned element), at (client xy),
- * from (node), to (node), onCreate(spec), onCancel() }. Returns the element.
+ * Editor for a new synapse. ctx: { parts, level, from (node), to (node), build?,
+ * onCreate(spec), onCancel() }. Returns the element. `host` and `at` are
+ * ignored except that an element given as `host` receives it, for older callers.
  */
 export function synapsePopover(ctx) {
   const { parts, level, from, to } = ctx;
   const allowed = allowedReceptors(parts, level, from);
   const spec = { receptor: allowed.length === 1 ? allowed[0] : null, strength: fixedStrength(level) ?? 2, stp: 'none', rule: 'none', delay: level.palette?.delays?.[0] ?? 1 };
-  const el = h('div', { class: 'float popover', role: 'dialog' });
+  const el = h('div', { class: 'popover', role: 'group', 'aria-label': 'New synapse' });
+  const names = labelsFor(ctx);
   el.addEventListener('pointerdown', (e) => e.stopPropagation());
   const add = h('button', { class: 'btn go small', type: 'button' }, 'Add synapse');
   add.addEventListener('click', () => spec.receptor && ctx.onCreate({ ...spec }));
@@ -105,19 +107,19 @@ export function synapsePopover(ctx) {
   const draw = () => {
     add.disabled = !spec.receptor;
     fill(el,
-      h('div', { class: 'title' }, `${name(parts, from)} → ${name(parts, to)}`),
-      daleNote(parts, from, allowed),
+      h('div', { class: 'title' }, `${names(from)} → ${names(to)}`),
+      daleNote(parts, from, allowed, names(from)),
       ...edgeOptions(parts, level, spec, (patch) => { Object.assign(spec, patch); draw(); }, allowed, { from, to }),
-      h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '9px' } }, cancel, add));
+      h('div', { class: 'row foot' }, cancel, add));
   };
   draw();
   // Enter adds the synapse, except on a button: Cancel and the chips handle Enter themselves
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && spec.receptor && !e.target.closest?.('button')) ctx.onCreate({ ...spec }); });
-  place(el, ctx.host, ctx.at);
+  if (ctx.host instanceof Element) ctx.host.append(el);
   return el;
 }
 
-/** Keep a float inside its host, near a client point. */
+/** Keep a float inside its host, near a client point (kept for older callers; the bench no longer floats panels). */
 export function place(el, host, at) {
   host.append(el);
   const hr = host.getBoundingClientRect(), r = el.getBoundingClientRect();
@@ -130,15 +132,24 @@ export function place(el, host, at) {
 
 const name = (parts, n) => n.label || parts[n.type]?.name || n.type;
 
+/** The bench's names for nodes ("Pyramidal 1"), so panels and drawing agree. */
+function labelsFor(ctx) {
+  const build = ctx.build || state?.build;
+  let map = null;
+  try { map = build ? nodeLabels(build, ctx.parts) : null; } catch { map = null; }
+  return (n) => (n && map?.get(n.id)) || (n ? name(ctx.parts, n) : '?');
+}
+
 /**
  * Inspector for the selection. ctx: { parts, level, build, sel, scoped(id), canScope,
- * onEdit(fn), onDelete(), onToggleScope(id), onClose() }
+ * pinned?(id) (the test keeps this cell on the scope), onEdit(fn), onDelete(), onToggleScope(id), onClose() }
  */
 export function inspector(ctx) {
   const { parts, level, build, sel } = ctx;
-  const el = h('div', { class: 'float inspector' });
+  const el = h('div', { class: 'inspector' });
   el.addEventListener('pointerdown', (e) => e.stopPropagation());
-  const close = h('button', { class: 'x', title: 'Close (Esc)' }, '×');
+  const names = labelsFor(ctx);
+  const close = h('button', { class: 'x', type: 'button', title: 'Close (Esc)', 'aria-label': 'Close' }, '×');
   close.addEventListener('click', ctx.onClose);
   const del = h('button', { class: 'btn small danger', type: 'button' }, 'Delete');
   del.addEventListener('click', ctx.onDelete);
@@ -147,8 +158,9 @@ export function inspector(ctx) {
     const n = build.nodes.find((x) => x.id === sel.id);
     if (!n) return null;
     const p = parts[n.type] || {};
-    const kids = [h('div', { class: 'title' }, n.label || p.name || n.type, n.port ? h('span', { class: 'dim mono', style: { fontWeight: 400, fontSize: '11px' } }, `port ${n.port}`) : null, close)];
-    kids.push(partCard(parts, n.type, { icon: false, name: !!n.label && n.label !== p.name }));
+    const shown = names(n);
+    const kids = [h('div', { class: 'title' }, shown, n.port ? h('span', { class: 'port' }, `port ${n.port}`) : null, close)];
+    kids.push(partCard(parts, n.type, { icon: false, name: shown !== p.name }));
     const chans = level.palette?.channels || [];
     const editable = chans.length && (n.opts?.editable || !n.fixed);
     if (chans.length && p.kind === 'cell' && n.type !== 'input' && n.type !== 'current') {
@@ -163,14 +175,19 @@ export function inspector(ctx) {
         for (const b of kids.at(-1).querySelectorAll('.chip')) if (have.includes(b.dataset.v)) b.classList.add('on');
       } else if (have.length) kids.push(row('channels', h('span', { class: 'mono dim' }, have.map((c) => shortName(parts[c])).join(', '))));
     }
-    const foot = h('div', { class: 'row', style: { marginTop: '8px' } });
-    if (ctx.canScope) {
-      const sc = h('button', { class: `btn small${ctx.scoped(n.id) ? ' on' : ''}`, type: 'button' }, ctx.scoped(n.id) ? 'On the scope ✓' : 'Show on scope');
+    const foot = h('div', { class: 'row foot' });
+    if (ctx.canScope && ctx.pinned?.(n.id)) {
+      // the test reads this cell, so the scope always shows it: say so rather than offer a toggle that cannot work
+      foot.append(h('button', { class: 'btn small scope-toggle on', type: 'button', disabled: true, 'aria-pressed': 'true',
+        title: 'This test reads this cell, so it stays on the scope.' }, 'On scope for this test'));
+    } else if (ctx.canScope && ctx.onToggleScope) {
+      const on = !!ctx.scoped?.(n.id);
+      const sc = h('button', { class: `btn small scope-toggle${on ? ' on' : ''}`, type: 'button', 'aria-pressed': String(on) }, on ? 'Remove from scope' : 'Show on scope');
       sc.addEventListener('click', () => ctx.onToggleScope(n.id));
       foot.append(sc);
     }
-    foot.append(h('span', { style: { flex: 1 } }));
-    if (n.fixed) foot.append(h('span', { class: 'dim', style: { fontSize: '11px' } }, 'Part of the job: fixed'));
+    foot.append(h('span', { class: 'grow' }));
+    if (n.fixed) foot.append(h('span', { class: 'supplied', title: 'This part comes with the job and cannot be removed.' }, 'Supplied'));
     else foot.append(del);
     kids.push(foot);
     fill(el, ...kids);
@@ -186,10 +203,10 @@ export function inspector(ctx) {
   if (e.receptor && !allowed.includes(e.receptor)) allowed.unshift(e.receptor);
   const set = (patch) => ctx.onEdit((b) => Object.assign(b.edges.find((x) => x.id === e.id), patch));
   fill(el,
-    h('div', { class: 'title' }, `${name(parts, from)} → ${name(parts, to)}`, close),
+    h('div', { class: 'title' }, `${names(from)} → ${names(to)}`, close),
     ...(fixedEdge ? [] : edgeOptions(parts, level, e, set, allowed, { from, to })),
-    parts[e.receptor] ? h('div', { style: { marginTop: '6px' } }, partCard(parts, e.receptor)) : null,
-    e.rule && e.rule !== 'none' && parts[e.rule] ? h('div', { style: { marginTop: '4px' } }, partCard(parts, e.rule)) : null,
-    h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '8px' } }, fixedEdge ? h('span', { class: 'dim', style: { fontSize: '11px' } }, 'Part of the job: fixed') : del));
+    parts[e.receptor] ? h('div', { class: 'card' }, partCard(parts, e.receptor)) : null,
+    e.rule && e.rule !== 'none' && parts[e.rule] ? h('div', { class: 'card' }, partCard(parts, e.rule)) : null,
+    h('div', { class: 'row foot' }, h('span', { class: 'grow' }), fixedEdge ? h('span', { class: 'supplied', title: 'This synapse comes with the job and cannot be removed.' }, 'Supplied') : del));
   return el;
 }

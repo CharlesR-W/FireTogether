@@ -1,0 +1,92 @@
+/* Bench: circuit drawing, wiring, inspector and synapse editor (piece 2). */
+
+/* ---------- drawing ---------- */
+.canvas-wrap { position: relative; min-height: 0; }
+.canvas-wrap > svg.canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+svg.canvas {
+  touch-action: none; user-select: none; -webkit-user-select: none; outline: none;
+  background-color: var(--bench);
+  background-image: radial-gradient(circle, var(--grid) 1px, transparent 1.3px);
+  background-size: 22px 22px; background-position: 11px 11px;
+}
+svg.canvas text { font: 540 13px var(--sans); fill: var(--ink); paint-order: stroke; stroke: var(--bench); stroke-width: 5px; stroke-linejoin: round; pointer-events: none; }
+svg.canvas text.name, svg.canvas text.measure.name { font: 540 13px var(--sans); }
+svg.canvas text.name { cursor: move; }
+svg.canvas text.tonic, svg.canvas text.measure.tonic { font: 12px var(--mono); fill: var(--muted); }
+svg.canvas text.tag, svg.canvas text.measure.tag { font: var(--tiny) var(--mono); stroke-width: 4px; }
+svg.canvas text.cue, svg.canvas text.measure.cue { font: 13px var(--sans); fill: var(--muted); stroke-width: 6px; }
+svg.canvas text.measure { visibility: hidden; }
+@media (min-width: 1150px) and (min-height: 620px) {
+  svg.canvas text.name, svg.canvas text.measure.name, svg.canvas text.cue, svg.canvas text.measure.cue { font-size: var(--body); }
+  svg.canvas text.tonic, svg.canvas text.measure.tonic { font-size: var(--tiny); }
+}
+
+/* nodes: a role-coloured outline over a faint tint of the bench, the glyph inside */
+svg.canvas .node { cursor: pointer; outline: none; }
+svg.canvas.tool-move .node { cursor: move; }
+svg.canvas .node circle.body { fill: var(--bench); stroke-width: 1.6; stroke-opacity: .64; }
+svg.canvas .node .tint { opacity: .08; pointer-events: none; }
+svg.canvas .node .glyph rect.body { stroke-opacity: .8; }
+svg.canvas .node .hit { fill: transparent; stroke: none; }
+svg.canvas .node .ring { fill: none; stroke: transparent; stroke-width: 1.5; pointer-events: none; }
+svg.canvas .node .light { pointer-events: none; }
+svg.canvas .node .pulse { fill: none; stroke-width: 2; pointer-events: none; }
+svg.canvas .node.fixed circle.body { stroke-opacity: .9; stroke-width: 1.2; }
+svg.canvas .node.hover .ring { stroke: var(--line); }
+svg.canvas .node.sel .ring { stroke: var(--ink); }
+svg.canvas .node:focus-visible .ring { stroke: var(--mint); stroke-width: 2; }
+svg.canvas .node.scoped .ring { stroke: var(--mint); stroke-opacity: .55; stroke-dasharray: 3 3; }
+svg.canvas .node.sel.scoped .ring { stroke: var(--ink); stroke-dasharray: none; }
+
+/* wiring: the source, then legal and refused targets, then the one the lead snaps to */
+svg.canvas .node.source .ring { stroke: var(--mint); stroke-width: 2; stroke-dasharray: none; }
+svg.canvas .node.legal .ring { stroke: var(--mint); stroke-opacity: .5; stroke-dasharray: 3 3; }
+svg.canvas .node.illegal { opacity: .45; }
+svg.canvas .node.snap .ring { stroke: var(--mint); stroke-opacity: 1; stroke-width: 2.5; stroke-dasharray: none; }
+svg.canvas .lead { fill: none; stroke: var(--mint); stroke-width: 2; stroke-dasharray: 6 5; pointer-events: none; }
+svg.canvas .ghost { opacity: .55; pointer-events: none; }
+
+/* edges */
+svg.canvas .edge { cursor: pointer; }
+svg.canvas .edge .vis { fill: none; stroke-linecap: round; stroke-opacity: .88; }
+svg.canvas .edge .glow { fill: none; stroke-linecap: round; pointer-events: none; }
+svg.canvas .edge .hitline { fill: none; stroke: transparent; stroke-width: 16; }
+svg.canvas .edge.hover .vis { stroke-opacity: 1; }
+svg.canvas .edge.sel .vis { stroke-opacity: 1; filter: drop-shadow(0 0 3px #fff8); }
+svg.canvas.dragging .edge, svg.canvas.dragging .edge .hitline { pointer-events: none; }
+svg.canvas.playing .edge .glow { filter: blur(2px); }
+@media (prefers-reduced-motion: reduce) { svg.canvas.playing .edge .glow { filter: none; } }
+
+/* ---------- synapse editor and inspector (plain blocks in the shell's rail) ---------- */
+.popover, .inspector { font-size: var(--sm); color: var(--sub); line-height: 1.35; }
+.popover .title, .inspector .title { display: flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 620; font-size: 1.05em; margin-bottom: 4px; }
+.inspector .title .port { font: 400 var(--tiny) var(--mono); color: var(--muted); }
+.popover .x, .inspector .x { display: none; margin-left: auto; cursor: pointer; color: var(--muted); background: none; border: 0; font-size: 1.2em; line-height: 1; padding: 0 2px; }
+.popover .x:hover, .inspector .x:hover { color: var(--ink); }
+.popover .row, .inspector .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.popover .row > .k, .inspector .row > .k { width: 74px; flex: none; align-self: flex-start; padding-top: 4px; color: var(--muted); font-size: var(--tiny); }
+.popover .row > .opts, .inspector .row > .opts { display: flex; flex-wrap: wrap; gap: 5px; flex: 1; min-width: 0; }
+.popover .row.foot, .inspector .row.foot { margin-top: 12px; justify-content: flex-end; }
+.popover .row.foot .grow, .inspector .row.foot .grow { flex: 1; }
+.popover .note, .inspector .note { color: var(--muted); font-size: var(--tiny); margin-top: 6px; line-height: 1.4; }
+.popover .fixednote, .inspector .fixednote { color: var(--muted); font-size: var(--tiny); }
+.popover .chip, .inspector .chip {
+  border: 1px solid var(--line); background: var(--raised); color: var(--sub); border-radius: var(--radius);
+  padding: 3px 8px; font: var(--tiny) var(--mono); cursor: pointer; min-height: 26px;
+}
+.popover .chip:hover, .inspector .chip:hover { background: var(--hair); color: var(--ink); }
+.popover .chip.on, .inspector .chip.on { border-color: var(--mint); background: var(--tint); color: var(--ink); }
+.popover .chip.exc.on, .inspector .chip.exc.on { border-color: var(--exc); }
+.popover .chip.inh.on, .inspector .chip.inh.on { border-color: var(--inh); }
+.popover .chip.mod.on, .inspector .chip.mod.on { border-color: var(--mod); }
+.popover .chip .tau, .inspector .chip .tau { color: var(--muted); margin-left: 4px; }
+.popover .chip:focus-visible, .inspector .chip:focus-visible, .popover .btn:focus-visible, .inspector .btn:focus-visible { outline: var(--focus); outline-offset: 1px; }
+.inspector .card { margin-top: 8px; }
+.inspector .supplied { color: var(--muted); font-size: var(--tiny); border: 1px solid var(--line); border-radius: var(--radius); padding: 1px 7px; }
+
+/* old callers mount the panels straight into the bench: show them as a card in its corner */
+.canvas-wrap > .popover, .canvas-wrap > .inspector {
+  position: absolute; top: 8px; right: 8px; z-index: 10; width: min(300px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto;
+  background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; box-shadow: var(--sheet-shadow);
+}
+.canvas-wrap > .popover .x, .canvas-wrap > .inspector .x { display: inline-block; }

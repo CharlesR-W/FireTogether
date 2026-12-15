@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3-4 Keep time · Fire Together</title>
+<style>
+@font-face{font-family:Adwaita;src:url(AdwaitaSans.woff2);font-weight:100 900}
+@font-face{font-family:AdwaitaMono;src:url(AdwaitaMono.woff2)}
+:root{
+  color-scheme:dark;
+  --base:#10151b;--bench:#151c24;--scope:#0c1117;--raised:#202a34;
+  --hair:#2a343e;--line:#384653;--grid:#27323c;
+  --ink:#eff3f6;--sub:#b6c2cc;--muted:#91a2b2;
+  --mint:#84efd0;--tint:#1e3b38;--dark:#0b2722;--fail:#ff9385;
+  --exc:#ffa558;--inh:#65b6ff;--mod:#c59aff;--input:#c0ccda;
+  --sans:Adwaita,system-ui,sans-serif;--mono:AdwaitaMono,monospace;
+  --g:18px;--nav:44px;--rail:258px;--body:14px;--sm:13px;--tiny:12px;
+  --hit:32px;--title:28px;--h:40px;--signals:166px;--circle:40px;
+}
+@media(min-width:1150px) and (min-height:620px){
+  :root{--g:24px;--nav:52px;--rail:clamp(300px,23vw,352px);--body:16px;--sm:14px;--tiny:13px;--hit:36px;--title:36px;--h:54px;--signals:33vh;--circle:50px}
+}
+@media(min-width:1600px) and (min-height:900px){
+  :root{--g:34px;--nav:64px;--rail:clamp(366px,21vw,434px);--body:18px;--sm:16px;--tiny:15px;--hit:42px;--title:44px;--h:64px;--signals:33vh;--circle:62px}
+}
+*{box-sizing:border-box}
+html,body,h1,h2,p{margin:0}
+body{height:100dvh;display:grid;grid-template-rows:var(--nav) minmax(0,1fr);font:var(--body)/1.45 var(--sans);background:var(--base);color:var(--ink);font-feature-settings:"tnum"}
+button,a{appearance:none;color:inherit;font:inherit;cursor:pointer;background:none;border:none;padding:0;text-decoration:none}
+button,a,.inline{display:inline-flex;align-items:center;justify-content:center;gap:.52em;white-space:nowrap}
+button,a{min-height:var(--hit);padding:0 .65em;font-size:var(--sm);border-radius:6px;font-weight:530;color:var(--sub)}
+button:hover,a:hover{color:var(--ink);background:var(--raised)}
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.icon{width:1.24em;height:1.24em;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header{border-bottom:1px solid var(--hair);display:flex;align-items:center;padding:0 var(--g);gap:9px;background:var(--base)}
+.brand{display:flex;align-items:center;gap:10px;font-size:1.16em;letter-spacing:-.04em;font-weight:730;color:var(--ink);margin-right:12px}
+.brand svg{height:1.42em;width:auto}
+.sep{display:block;width:1px;height:1.35em;background:var(--line);margin:0 6px;flex:none}
+.spacer{flex:1}
+.mono{font:var(--tiny)/1.35 var(--mono)}
+.primary{color:var(--dark);background:var(--mint);font-weight:690;padding:0 1.05em}
+.primary:hover{background:#bafbe8;color:var(--dark)}
+.square{min-width:var(--hit);padding:0}
+.tone{color:var(--mint)}
+b,strong{font-weight:640}
+h1{font-size:var(--title);letter-spacing:-.047em;line-height:1.12;font-weight:675}
+h2{font-weight:620;font-size:1.05em;letter-spacing:-.015em}
+.kicker{display:flex;gap:9px;color:var(--mint);align-items:center;font-weight:580;font-size:var(--sm)}
+.kicker span{font:1em var(--mono)}
+.kicker i{width:22px;height:1px;background:currentColor;opacity:.58}
+small{font-size:var(--sm);color:var(--muted)}
+main{min-height:0;display:grid;grid-template-columns:var(--rail) 1fr;grid-template-rows:1fr var(--signals)}
+aside{grid-row:1/3;display:flex;flex-direction:column;border-right:1px solid var(--hair);padding:0 var(--g)}
+.copy{padding:1.6em 0 1.5em;border-bottom:1px solid var(--hair)}
+h1{margin:.28em 0 .14em}
+.copy p{margin-top:1.15em}
+.rule{font-size:var(--sm);line-height:1.5;color:var(--sub);margin-top:1.3em;border-left:2px solid var(--line);padding-left:12px}
+.rule b{color:var(--ink)}
+.results{margin-top:1.35em}
+.results small{float:right;font-size:var(--tiny);font-weight:470;line-height:2}
+footer{margin-top:auto;border-top:1px solid var(--hair);padding:.8em 0;display:flex;justify-content:space-between}
+footer button{padding:0 4px}
+table{border-collapse:collapse;width:100%;font-size:var(--sm);margin-top:.6em;text-align:right}
+td,th{padding:.48em 0;border-bottom:1px solid var(--hair);color:var(--sub)}
+th{font-size:var(--tiny);color:var(--muted);font-weight:460}
+td:first-child,th:first-child{text-align:left}
+td:nth-child(2),td:last-child{font:var(--tiny) var(--mono)}
+td:last-child,.expect span:last-child{color:var(--mint)}
+.note{font-size:var(--sm);color:var(--muted);margin-top:1em}
+.expect{font-size:var(--sm);border-bottom:1px solid var(--hair);padding:.86em 0;display:flex;justify-content:space-between}
+.bench{min-height:0;background:var(--bench);display:grid;grid-template-rows:auto minmax(0,1fr)}
+.tools,.strip{display:flex;align-items:center;padding:0 var(--g);height:var(--h);gap:2px}
+.tools{margin-top:.5em}
+.tools small,.passed{margin-right:1em}
+.passed{color:var(--mint);font-size:var(--sm)}
+.chosen,.chosen:hover{background:var(--tint);color:var(--mint)}
+.circuit{position:relative;background:radial-gradient(circle,#303d4a 0.85px,transparent 1px) center/22px 22px;min-height:0}
+.key{position:absolute;display:flex;justify-content:space-between;align-items:center;bottom:1em;left:var(--g);right:var(--g);color:var(--muted);font-size:var(--tiny)}
+.key span{display:flex;align-items:center;gap:.5em;background:var(--bench)}
+#diagram text{font:540 var(--body) var(--sans);fill:var(--ink);paint-order:stroke;stroke:var(--bench);stroke-width:5;stroke-linejoin:round}
+#diagram .edge-label{font:var(--tiny) var(--mono);stroke-width:6}
+.scope{display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--scope);border-top:1px solid var(--line)}
+.strip{border-bottom:1px solid var(--hair);padding-left:calc(var(--g) - .4em)}
+.tab{align-self:stretch;border-radius:0;font-weight:520;gap:.32em}
+.tab svg{color:var(--mint);width:1.1em}
+.tab.current{color:var(--ink);box-shadow:inset 0 -2px var(--mint)}
+.strip small{margin-right:1em}
+output{color:var(--mint);min-width:7.4em;text-align:center}
+.traces{display:grid;grid-template-columns:8.6em 1fr 5.3em;min-height:0;padding:1em 0 2.1em;font-size:var(--sm)}
+.rows{display:grid;grid-template-rows:repeat(4,1fr) 1.6fr;position:relative;padding-left:var(--g);color:var(--exc);font-weight:530}
+.rows span{display:flex;align-items:center;line-height:1.1}
+.rows span:nth-child(4){color:var(--inh)}
+.rows span:nth-child(5){color:var(--sub)}
+.rows:has(:only-child),.rows:has(:nth-child(2):last-child){grid-template-rows:1fr 1fr}
+#area{position:relative;touch-action:none}
+#area[role]{cursor:ew-resize}
+#raster{display:block;overflow:visible;position:absolute;inset:0}
+#raster text{font:var(--tiny) var(--mono);fill:var(--muted)}
+#raster .msg{font:var(--sm) var(--sans);fill:var(--sub)}
+.units{font:var(--tiny) var(--mono);color:var(--muted);position:relative;text-align:center;align-self:stretch;display:flex;align-items:end;justify-content:center;transform:translateY(1.65em)}
+.units em{position:absolute;font-style:normal;top:calc(73% - 2.3em);white-space:nowrap}
+#needle{position:absolute;top:0;height:100%;background:var(--mint);width:1.6px;box-shadow:0 0 10px #84efd075}
+#needle:before{content:"";position:absolute;left:-4px;top:-1px;border:5px solid transparent;border-top:7px solid var(--mint)}
+.lesson{position:absolute;top:23%;width:100%;text-align:center}
+.lesson h2{font-size:1.33em;letter-spacing:-.03em}
+.lesson p{margin-top:.3em;color:var(--sub)}
+.pair{position:absolute;width:min(61%,760px);top:56%;left:50%;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:space-between}
+.target{width:calc(var(--circle) * 1.42);aspect-ratio:1;border-radius:50%;border:1px solid #52606f;background:var(--raised);display:grid;place-items:center;position:relative}
+.target svg{width:60%}
+.target b{position:absolute;top:116%;font-weight:530}
+.source{border-color:var(--mint);box-shadow:0 0 0 6px #84efd016,0 0 42px #84efd020}
+.guide{flex:1;margin:0 1.5em;border-top:2px dashed #718b91;position:relative}
+.guide:after{content:"";width:10px;height:10px;border-top:2px solid var(--sub);border-right:2px solid var(--sub);transform:rotate(45deg);position:absolute;top:-7px;right:0}
+.swatch{display:inline-block;width:1.2em;height:.8em;background:#163632;border:1px dashed var(--mint)}
+@media(max-height:619px),(max-width:1149px){
+  .copy{padding:10px 0}
+  h1{margin:4px 0 1px}
+  .copy p{margin-top:10px;line-height:1.36}
+  .rule{margin-top:9px;line-height:1.34;padding-left:9px}
+  .results{margin-top:8px}
+  table{margin-top:3px}
+  td,th{padding:2px 0}
+  tbody tr:last-child td{border:none}
+  .note{font-size:var(--tiny);margin-top:6px;line-height:1.32}
+  footer{padding:3px 0}
+  .tools,.strip{padding:0 12px;gap:0}
+  .tools{margin-top:4px}
+  .key{display:none}
+  .tab{padding:0 7px}
+  .lesson{top:12%}
+  .lesson p{font-size:var(--sm)}
+  .pair{top:59%}
+  #diagram text{font-size:13px}
+  .traces{padding:7px 0 24px;grid-template-columns:106px 1fr 58px}
+  .rows{font-size:12px;padding-left:17px}
+  .units{transform:translateY(19px)}
+}
+@media(min-height:620px) and (max-height:705px){
+  .copy{padding:.75em 0}.copy p,.rule,.results{margin-top:.7em}
+  td,th{padding:.3em 0}footer{padding:.3em 0}
+}
+.pair{pointer-events:none}.target{cursor:crosshair;touch-action:none;pointer-events:auto;user-select:none}
+.armed .target:last-child,.hot{box-shadow:0 0 0 7px #84efd032;border-color:var(--mint)}
+.moving .target{cursor:move}
+.linked,.armed .guide{border-color:var(--exc);border-top-style:solid;cursor:pointer}
+.linked:after,.armed .guide:after{border-color:var(--exc)}
+.linked span{position:absolute;left:50%;top:-1.9em;transform:translateX(-50%);color:var(--exc);font:var(--sm) var(--mono);white-space:nowrap}
+.pick-strength,.commit{display:flex;align-items:center;gap:3px;margin-top:10px;font-size:var(--sm)}
+.pick-strength small{margin-left:auto}
+.commit{justify-content:space-between}
+.tab.good:before{content:'✓';color:var(--mint)}
+.tab.bad:before{content:'×';color:var(--fail)}
+.scope:has(.bad) .window{fill:#442828;stroke:var(--fail)}
+.scope:has(.bad) .swatch{background:#442828;border-color:var(--fail)}
+.circuit:has(.linked) .source:not(.hot){border-color:#52606f;box-shadow:none}
+
+</style>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 33 26" stroke-width="2.7" stroke-linecap="round" fill="none"><path d="M2 14v5m6-14v15m6-9v13m6-22v14m6-10v8m5-4v5" stroke="var(--mint)"/></svg>Fire Together</div>
+  <span class="sep"></span><a href="map.html"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M3 5L9 3L15 5L21 3V19L15 21L9 19L3 21ZM9 3V19M15 5V21"/></svg> Map</a><span style="flex:1"></span><button><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M3 4v5h5M3 9a9 9 0 1 1 .7 8M12 7v5l3 2"/></svg> Attempts</button>
+  
+  <button><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M12 6Q8 3 2 5V20Q8 18 12 21Q16 18 22 20V5Q16 3 12 6V21"/></svg> Notebook</button><button><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M9 9a3 3 0 1 1 4 2.83Q12 12 12 14M12 17h.01M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0"/></svg> Help</button>
+</header>
+<main>
+  <aside>
+    <div class="copy">
+  <div class="kicker"><span>3-4</span><i></i> Motifs</div>
+  <h1>Keep time</h1>
+  <small>Neocortex, layer 2/3</small>
+  <p>Make the three pyramidal cells fire together in steady volleys at all three drive levels.</p>
+  <div class="rule"><b>Input lines can only excite.</b></div>
+</div>
+<div class="results">
+  <h2><span id="test">Medium</span> drive <small>Full test</small></h2>
+  <table>
+    <thead><tr><th>Measure</th><th>Target</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Volleys/s</td><td>30–80</td><td id="vol">46</td></tr>
+      <tr><td>Beat</td><td>steady</td><td>steady</td></tr>
+      <tr><td>Peak mean rate</td><td>≤75 Hz</td><td id="peak">28 Hz</td></tr>
+      <tr><td>Pyramidal first</td><td>≥70%</td><td>100%</td></tr>
+    </tbody>
+  </table>
+  <p class="note">At least 70% of inhibitory spikes must follow a pyramidal spike within 8 ms.</p>
+</div>
+    <footer><button><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M6 3H20V21H6Q3 21 3 18V6Q3 3 6 3ZM3 18Q3 15 6 15H20M8 8h7"/></svg> House rules</button><button><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M9 18h6M10 21h4M9 15C9 13 5.5 12 5.5 8a6.5 6.5 0 0 1 13 0c0 4-3.5 5-3.5 7Z"/></svg> Hint</button></footer>
+  </aside>
+  <section class="bench">
+    <div class="tools">
+      <button class="chosen"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M8 17a3 3 0 1 1-6 0a3 3 0 1 1 6 0M22 7a3 3 0 1 1-6 0a3 3 0 1 1 6 0M8 17C15 17 9 7 16 7"/></svg> Wire</button><button><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></svg> Move</button>
+      <span class="sep"></span><button><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M5 12h14M12 5v14"/></svg> Add cell</button><span class="sep"></span>
+<button class="square" aria-label="Undo"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M3 4v6h6M3 10c6-8 17-6 17 3q0 6-7 6"/></svg></button><button class="square" aria-label="Redo" disabled><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M21 4v6h-6M21 10C15 2 4 4 4 13q0 6 7 6"/></svg></button>
+<button class="square" aria-label="More tools"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path style="stroke-width:4" d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button><span class="spacer"></span>
+<span class="passed inline"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M4 12l5 5L20 6"/></svg> 3 passed</span><button class="primary">Debrief <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+    </div>
+    <div class="circuit"><svg id="diagram" width="100%" height="100%" aria-label="Drive to three pyramidal cells, each in a loop with the PV basket cell"></svg>
+<div class="key"><span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M3 6H21V18H3ZM7 6v6M12 6v4M17 6v6"/></svg> Timescales</span><span>1/8 cells · 6/24 synapses</span></div></div>
+  </section>
+  <section class="scope"><div class="strip">
+  <button class="tab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M4 12l5 5L20 6"/></svg> Low drive</button><button class="tab current"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M4 12l5 5L20 6"/></svg> Medium drive</button><button class="tab"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M4 12l5 5L20 6"/></svg> High drive</button>
+  <span class="spacer"></span>
+  <button id="rewind" class="square" title="Back to start"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M5 5v14M19 5 9 12l10 7Z"/></svg></button>
+  <button id="prev" class="square" title="Previous spike"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M6 5v14M19 5 10 12 19 19Z"/></svg></button>
+  <button id="toggle" class="square chosen" title="Pause"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path style="stroke-width:4" d="M8 5v14M16 5v14"/></svg></button>
+  <button id="next" class="square" title="Next spike"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M18 5v14M5 5 14 12 5 19Z"/></svg></button>
+  <button id="speed" class="mono">1×</button>
+  <output class="mono"></output>
+  <button class="square" title="Expand signals"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M4 9V4h5M15 4h5v5M4 15v5h5M15 20h5v-5"/></svg></button>
+</div>
+<div class="traces">
+  <div class="rows">
+    <span>Pyramidal 1</span><span>Pyramidal 2</span><span>Pyramidal 3</span><span>PV basket</span><span title="Smoothed rate of the three pyramidal cells">Pyr. rate</span>
+  </div>
+  <div id="area" tabindex="0" role="slider" aria-label="Time in milliseconds" aria-valuemin="200" aria-valuemax="600">
+    <svg id="raster" width="100%" height="100%"></svg><i id="needle"></i>
+  </div>
+  <div class="units">ms<em>200 Hz</em></div>
+</div>
+</section>
+</main>
+<script>
+const $=q=>document.querySelector(q), all=q=>[...document.querySelectorAll(q)];
+// Spikes in the authored scope window, in ms. Extracted with runLevel on 3-4.
+const samples=[
+[[214.9,259.7,388,418.3,456.6,513.1,556.7,596.9],[262.1,321.7,349.8,417.4,554.8,598.6],[238.2,298.8,375.6,418.3,479.6,511.5],[216.8,240,261.5,263.4,265.8,300.7,323.5,351.6,377.4,389.5,419.3,420.7,422.8,458.5,481.4,513.4,514.9,517.8,556.7,558.2,560.7,598.8]],
+[[235.5,267.9,294.9,335.1,389.3,408.9,501.4,530.6,577.1],[235.2,267.7,296.8,335.4,361.9,454.4,512.6,544.6],[213.2,236.4,266.1,359.5,408,434.4,455.7,484.6,576.9],[215,236.7,238,239.8,267.9,269.1,270.7,273.8,296.8,298.3,300.8,336.6,338.3,361.3,363.2,365.6,391.2,409.7,411.4,436.2,456.1,457.7,460.9,486.5,503.1,514,532.3,546.1,578.3,580]],
+[[201,225.8,251.4,301.3,362.8,412.7,438.5,464.5,495.5,518.5,544.7],[201.5,226.7,268.1,303,323.2,348.1,360.6,399.5,438.7,482,547.2,593],[202.7,224.1,266.7,289.3,321.8,382.6,411.8,439.7,464.8,497.6,519.9,567.1,579.3],[202.6,203.9,205.6,225.8,227.3,228.8,231.3,253.2,268.3,269.8,272.4,291.1,302.7,304.3,306.5,323.5,325,327.8,349.9,362.1,364.1,366.4,384.4,401.2,413.3,414.9,418.4,439.9,441.2,442.9,466,467.7,483.6,497,498.9,501.2,520.3,521.9,525.3,546.6,548.5,550.9,568.9,580.8,594.5]],
+];
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+let test=1, t=392, playing=!reduced, speed=1, last=performance.now(), frame=0;
+const colours=['var(--exc)','var(--exc)','var(--exc)','var(--inh)'];
+function drawBoard(){
+ const svg=$('#diagram'), w=svg.clientWidth, h=svg.clientHeight;
+ const tight=h<270, r=parseInt(getComputedStyle(svg).getPropertyValue('--circle'))/2;
+ const input=w*.115, centre=w*.46, pv=w*.808;
+ const y=(h-(tight?4:30))*.5, step=Math.min(h*(tight?.337:.305),w*.16);
+ const parts=[],nodes=[];
+ const line=(d,c,end='',id='')=>'<path d="'+d+'" stroke="'+c+'" stroke-width="'+(tight?1.8:2.3)+'" fill="none" '+(end?'marker-end="url(#'+end+')"':'')+' '+id+'/>';
+ const text=(x,y,txt,anchor='middle',style='')=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'" '+style+'>'+txt+'</text>';
+ function cell(x,y,i){
+   const colour=colours[i]||'var(--input)';
+   const symbol=i===3?'<circle r="12"/>':i===4?'<path d="M-10-9L11 0-10 9-6 0Z"/>':'<path d="M0-14L14 10H-14Z"/>';
+   nodes.push('<g transform="translate('+x+' '+y+')"><circle id="halo'+i+'" r="'+r*1.44+'" fill="'+colour+'" opacity="0"/><circle r="'+r+'" stroke="'+colour+'" stroke-opacity=".64" fill="var(--bench)"/><circle r="'+r+'" fill="'+colour+'" opacity=".08"/><g fill="'+colour+'" transform="scale('+r/22+')">'+symbol+'</g></g>')
+ }
+ parts.push('<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6.2" refY="4" orient="auto"><path d="M0 1 6.4 4 0 7Z" fill="var(--exc)"/></marker><marker id="stop" markerWidth="9" markerHeight="9" refX="4" refY="4" orient="auto"><path d="M4 0V8" stroke="var(--inh)" stroke-width="1.8"/></marker></defs>');
+ cell(input,y,4);cell(pv,y,3);
+ for(let i=0;i<3;i++){
+   const dy=(i-1)*step,Y=y+dy;
+   parts.push(line('M'+input+' '+y+' C'+(input+w*.089)+' '+y+' '+(input+w*.049)+' '+Y+' '+(input+w*.161)+' '+Y+' H'+(centre-r-4),'#bc824f','arrow'));
+   // Fan the six terminals over the basket cell's left semicircle, in path order.
+   const lane=(dir)=>{
+     const angle=((i-1)*58+dir*14)*Math.PI/180;
+     const ax=centre+r+5, ay=Y+dir*r*.43;
+     const bx=pv-(r+5)*Math.cos(angle), by=y+(r+5)*Math.sin(angle);
+     const d=(bx-ax)*.38;
+     const a=[ax,ay], b=[bx,by], c=[ax+d,ay], e=[bx-d*.77,by+Math.sin(angle)*step*.42];
+     return dir<0?'M'+a+' C'+c+' '+e+' '+b:'M'+b+' C'+e+' '+c+' '+a
+   };
+   const link=lane(-1),back=lane(1);
+   parts.push(line(link,'var(--exc)','arrow','data-from="'+i+'"'),line(back,'var(--inh)','stop','data-from="3"'));
+   nodes.push(text(centre-r-23,Y-9,'Pyramidal '+(i+1),'end'));
+   cell(centre,Y,i);
+ }
+ const mx=(centre+pv)/2;
+ nodes.push(text(input,y+r+21,'Drive'),text(pv+r+16,y+5,'PV basket','start'));
+ if(!tight){
+   nodes.push(text(mx,y-step*.83-r*.4-18,'AMPA · 3','middle','class="edge-label" style="fill:var(--exc)"'),
+     text(mx,y+step*.83+r*.4+25,'GABA-A · 3','middle','class="edge-label" style="fill:var(--inh)"'),
+     text((centre+input)/2,y+step+24,'AMPA · 1','middle','class="edge-label" style="fill:var(--exc)"'));
+ }
+ svg.innerHTML=parts.concat(nodes).join('');
+}
+// A pooled rate for the three pyramidal cells only. Fixed scale across tests.
+function drawScope(){
+ const svg=$('#raster'), w=svg.clientWidth,h=svg.clientHeight,r=h/5.6,x=t=>(t-200)*w/400;
+ let grid='', marks='', wave='';
+ for(let i=0;i<=8;i++){
+   const X=i*w/8;
+   grid+='<path stroke="var(--grid)" d="M'+X+' 0V'+h+'"/><text x="'+X+'" y="'+(h+18)+'" text-anchor="middle">'+(200+i*50)+'</text>';
+ }
+ samples[test].forEach((row,i)=>{
+   const Y=r*(i+.5);
+   grid+='<path stroke="var(--grid)" d="M0 '+Y+' H'+w+'"/>';
+   marks+='<path stroke="'+colours[i]+'" stroke-width="2" d="'+row.map(s=>'M'+x(s)+' '+(Y-.34*r)+'v'+(.68*r)).join(' ')+'"/>';
+ });
+ const spikes=samples[test].slice(0,3).flat();
+ for(let px=0;px<=w;px++){
+   const z=200+px*400/w;
+   const rate=spikes.reduce((a,s)=>a+Math.exp(-.5*((s-z)/2.5)**2),0)*1000/(2.5*Math.sqrt(2*Math.PI)*3);
+   wave+=(px?'L':'M')+px+' '+(h-rate/200*1.5*r).toFixed(2);
+ }
+ grid+='<path stroke="var(--grid)" d="M0 '+h+' H'+w+' M0 '+(4.1*r)+' H'+w+'"/>';
+ marks+='<path d="'+wave+' V'+h+'H0Z" fill="var(--exc)" opacity=".15"/><path d="'+wave+'" stroke="var(--exc)" stroke-width="1.8" fill="none"/>';
+ svg.innerHTML=grid+'<defs><clipPath id="past"><rect id="exposed" height="100%"/></clipPath></defs><g clip-path="url(#past)">'+marks+'</g>';
+}
+function paint(){
+ const pct=(t-200)/4+'%';
+ $('#needle').style.left=pct; $('#exposed').setAttribute('width',pct);
+ $('output').textContent=t.toFixed(1)+' ms';$('#area').setAttribute('aria-valuenow',t.toFixed(1));
+ samples[test].forEach((row,i)=>{
+   const age=t-row.findLast(s=>s<=t), hot=Math.max(0,1-age/6)||0;
+   $('#halo'+i).setAttribute('opacity',.31*hot);
+   all('[data-from="'+i+'"]').forEach(path=>{path.style.opacity=.69+.31*hot;path.style.filter=hot>.1?'drop-shadow(0 0 '+(hot*4)+'px '+colours[i]+')':''});
+ });
+}
+function tick(now){
+ t=Math.min(600,t+(now-last)*speed*.05); last=now;
+ paint(); if(t>=600)run(false); else frame=requestAnimationFrame(tick)
+}
+function run(on){
+ cancelAnimationFrame(frame); playing=on;
+ $('#toggle').innerHTML=on?'<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path style="stroke-width:4" d="M8 5v14M16 5v14"/></svg>':'<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path style="fill:currentColor" d="M6 4L20 12L6 20Z"/></svg>';$('#toggle').title=on?'Pause':'Play';
+ if(on){if(t>=600)t=200;last=performance.now();frame=requestAnimationFrame(tick)}
+ paint()
+}
+function step(forward){
+ const times=samples[test].flat().sort((a,b)=>a-b);
+ t=forward?(times.find(s=>s>t)??600):(times.findLast(s=>s<t)??200);
+ run(false)
+}
+all('.tab').forEach((b,i)=>b.onclick=()=>{
+ test=i;t=200;$('.current').classList.remove('current');b.classList.add('current');
+ $('#test').textContent=['Low','Medium','High'][i];
+ $('#vol').textContent=[34,46,53][i];$('#peak').textContent=[18,28,32][i]+' Hz';
+ drawScope();run(!reduced)
+});
+$('#rewind').onclick=()=>{t=200;run(false)};
+$('#toggle').onclick=()=>run(!playing);
+$('#prev').onclick=()=>step(false);$('#next').onclick=()=>step(true);
+$('#speed').onclick=e=>{speed=({1:2,2:4,4:.25,.25:1})[speed];e.currentTarget.textContent=speed+'×'};
+const area=$('#area');
+function scrub(e){const r=area.getBoundingClientRect();t=200+400*Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));run(false)}
+area.onpointerdown=e=>{area.setPointerCapture(e.pointerId);scrub(e)};
+area.onpointermove=e=>{if(area.hasPointerCapture(e.pointerId))scrub(e)};
+area.onkeydown=e=>{if(e.key.startsWith('Arrow'))step(['ArrowRight','ArrowUp'].includes(e.key));if(e.key===' '){e.preventDefault();run(!playing)}};
+function layout(){drawBoard();drawScope();paint()}
+new ResizeObserver(layout).observe(area);
+layout();run(playing);
+document.onvisibilitychange=()=>{if(document.hidden)run(false)};
+// Freeze an exact, reproducible mid-playback frame for the design sheets.
+window.freeze=ms=>{cancelAnimationFrame(frame);t=ms;paint()};
+
+</script>
+</body>
+</html>

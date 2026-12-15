@@ -2,7 +2,7 @@
 //   ?level=3-4   open a level      &unlock  open every level
 //   &ref         load the reference build (tools only)      &reset  wipe the save
 //   &mock        use the development mock instead of the real modules
-import { h, fill } from './dom.js';
+import { h, s as svgEl, fill, icon } from './dom.js';
 import { loadSource } from './source.js';
 import { state, initSave, openLevel, persist, flush, adoptSave, SAVE_KEY, on, emit } from './store.js';
 import { mountLevel } from './level.js';
@@ -10,14 +10,14 @@ import { mountMap } from './map.js';
 import { mountNotebook } from './notebook.js';
 import { levelStatus } from './progress.js';
 import { entriesOf } from '../game/cards.js';
-import { openHelp, startTour } from './help.js';
+import { openHelp } from './help.js';
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById('app');
 const top = h('header', { class: 'topbar' });
 const screen = h('div', { class: 'screen' });
 const saveWarn = h('div', { class: 'save-warn', role: 'alert' });
-let current = null, tour = null;
+let current = null;
 
 /** Notebook ids that belong to a level that still exists (a save may hold old ones). */
 const knownEntries = () => new Set(state.src.levels.flatMap((l) => entriesOf(l).map((e) => e.id)));
@@ -25,7 +25,6 @@ const knownEntries = () => new Set(state.src.levels.flatMap((l) => entriesOf(l).
 const app = {
   state, persist,
   show(name) {
-    tour?.stop(); tour = null;
     try { current?.destroy?.(); } catch (e) { console.error(e); }
     current = null;
     document.querySelectorAll('.modal-back, .float').forEach((x) => x.remove());
@@ -47,9 +46,6 @@ const app = {
     }
     app.refreshTop();
     syncUrl();
-    if (name === 'level' && current && !state.save.settings.tourDone && !params.has('ref') && state.level === firstLevel()) {
-      tour = startTour(() => { state.save.settings.tourDone = true; persist(); tour = null; });
-    }
   },
   openLevel(id, { ref = false } = {}) {
     const lv = state.src.levelById(id);
@@ -63,28 +59,38 @@ const app = {
   refreshTop() {
     const known = knownEntries();
     const nb = Object.keys(state.save.notebook).filter((id) => known.has(id)).length;
-    const link = (label, fn) => { const b = h('button', { class: 'link', type: 'button' }, label); b.addEventListener('click', fn); return b; };
-    const brand = h('span', { class: 'brand' }, 'FIRE TOGETHER');
+    const btn = (name, label, fn, extra) => {
+      const b = h('button', { class: 'tbtn', type: 'button' }, icon(name), label, extra);
+      b.addEventListener('click', fn); return b;
+    };
+    const brand = h('button', { class: 'brand', type: 'button', title: 'Chapter map' }, logo(), 'Fire Together');
     brand.addEventListener('click', () => app.show('map'));
-    fill(top, brand,
-      h('span', { class: 'where' }, state.screen === 'level' ? ['· ', h('b', null, `${state.level.id} ${state.level.title}`), ` · ${state.level.client}`] : state.screen === 'notebook' ? '· Notebook' : ''),
+    const onLevel = state.screen === 'level' && current;
+    fill(top, brand, h('span', { class: 'sep' }),
+      btn('map', 'Map', () => app.show('map')),
       h('span', { class: 'spacer' }),
       state.src.mock ? h('span', { class: 'mockflag', title: 'Some modules are not ready; showing development stand-ins' }, 'mock data') : null,
-      link('Map', () => app.show('map')),
-      link(`Notebook (${nb})`, () => app.show('notebook')),
+      onLevel ? btn('attempts', 'Attempts', () => current?.openRail?.('attempts')) : null,
+      btn('notebook', 'Notebook', () => app.show('notebook'), nb ? h('span', { class: 'n', title: `${nb} statements in your notebook` }, nb) : null),
       helpBtn());
   },
 };
 
+function help() { current?.pause?.(); openHelp(); }
 function helpBtn() {
-  const b = h('button', { class: 'help-btn', type: 'button', title: 'How to play (?)', 'aria-label': 'Help' }, '?');
-  b.addEventListener('click', () => openHelp());
+  const b = h('button', { class: 'tbtn help-btn', type: 'button', title: 'How to play (?)' }, icon('help'), 'Help');
+  b.addEventListener('click', help);
   return b;
 }
-const firstLevel = () => state.src.chapters.find((c) => c.levels?.length && c.chapter.n > 0)?.levels[0] || state.src.levels[0];
+/** The brand mark: a few spikes falling into step. */
+function logo() {
+  const svg = svgEl('svg', { viewBox: '0 0 33 26', fill: 'none', 'stroke-width': 2.7, 'stroke-linecap': 'round', 'aria-hidden': 'true' });
+  svg.append(svgEl('path', { d: 'M2 14v5m6-14v15m6-9v13m6-22v14m6-10v8m5-4v5', stroke: 'var(--mint)' }));
+  return svg;
+}
 document.addEventListener('keydown', (e) => {
   if (e.key !== '?' || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName) || document.querySelector('.modal-back')) return;
-  e.preventDefault(); openHelp();
+  e.preventDefault(); help();
 });
 
 function syncUrl() {
@@ -131,6 +137,7 @@ window.FT = {
   setBuild(build) { state.build = JSON.parse(JSON.stringify(build)); state.stale = !!state.out; emit('build'); return true; },
   getBuild: () => JSON.parse(JSON.stringify(state.build)),
   run: () => (state.screen === 'level' ? current.run() : null),
+  frame: () => (state.screen === 'level' ? current?.frame?.() ?? null : null), // the playback clock's frame { t, lo, hi, playing, speed }
   state: () => ({ screen: state.screen, level: state.level?.id ?? null, build: state.build, out: state.out, selection: state.selection, save: state.save, mock: state.src?.mock }),
   show: (name) => app.show(name),
   level: () => state.level,

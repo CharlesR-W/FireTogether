@@ -1,0 +1,113 @@
+/* signals.css: the instrument (src/ui/scope.js). Test tabs and transport in one strip,
+   stacked lanes below on one clock, the time axis pinned under them. Namespaced under
+   .sig so the old scope rules in level.css cannot reach in. SVG colours come from
+   theme.js; text styles are here. */
+
+.sig { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--scope); }
+
+/* ---------- strip: tabs, key, transport ---------- */
+.sig-strip { display: flex; align-items: center; height: var(--h); flex: none; gap: 2px; border-bottom: 1px solid var(--hair);
+  padding: 0 var(--g) 0 calc(var(--g) - .4em); min-width: 0; }
+.sig-tabs { display: flex; align-self: stretch; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+.sig-tabs::-webkit-scrollbar { display: none; }
+.sig .light { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: .32em; padding: 0 .75em; white-space: nowrap;
+  font: 520 var(--sm) var(--sans); color: var(--sub); cursor: pointer; flex: none; position: relative; }
+.sig .light:hover { color: var(--ink); background: #ffffff08; }
+.sig .light:focus-visible { outline: var(--focus); outline-offset: -2px; }
+.sig .light.on { color: var(--ink); box-shadow: inset 0 -2px var(--mint); }
+.sig .light i { font-style: normal; font-weight: 700; width: auto; height: auto; background: none; box-shadow: none; border-radius: 0; }
+.sig .light i:empty { display: none; }
+.sig .light.pass i { color: var(--mint); }
+.sig .light.fail i { color: var(--fail); }
+/* many tests: tabs other than the one shown keep only their number and mark */
+.sig-tabs.numbered .light:not(.on) span { display: none; }
+.sig-tabs.numbered .light:not(.on)::after { content: attr(data-n); font-family: var(--mono); }
+
+.sig-key { display: flex; align-items: center; gap: 1.1em; margin-left: 1.2em; color: var(--muted); font-size: var(--tiny); white-space: nowrap; overflow: hidden; min-width: 0; flex: 0 2 auto; }
+.sig-key span { display: flex; align-items: center; gap: .45em; }
+.sig .sig-key[hidden] { display: none; }
+.sig .swatch { display: inline-block; flex: none; width: 1.2em; height: .8em; background: #163632; border: 1px dashed var(--mint); }
+.sig .swatch.silent { background: repeating-linear-gradient(45deg, transparent 0 3px, var(--line) 3px 4.4px); border-color: var(--muted); }
+.sig .swatch.miss { background: #442828; border: 1px solid var(--fail); }
+
+.sig-transport { display: flex; align-items: center; gap: 2px; flex: none; }
+.sig-transport .tbtn:disabled { opacity: .4; cursor: default; }
+/* nothing to play yet: only the expand button stays */
+.sig.idle .sig-transport > :not([data-act=expand]) { display: none; }
+.sig-speed { font-family: var(--mono); min-width: 2.9em; justify-content: center; }
+.sig-time { font: var(--sm) var(--mono); color: var(--mint); min-width: 7.4em; text-align: center; white-space: nowrap; }
+.sig.static .sig-strip { padding-right: var(--g); }
+
+/* ---------- body: lanes, axis, playhead ---------- */
+.sig-body { flex: 1; min-height: 0; display: flex; }
+.sig-main { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; font-size: var(--sm); }
+.sig-lanes { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+.sig-lanes.scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+/* lanes that scroll fade out at the edge that has more beyond it */
+.sig-lanes.more-below { mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), #0003); }
+.sig-lanes.more-above { mask-image: linear-gradient(to top, #000 calc(100% - 22px), #0003); }
+.sig-lanes.more-above.more-below { mask-image: linear-gradient(to bottom, #0003, #000 22px, #000 calc(100% - 22px), #0003); }
+.sig-more { all: unset; box-sizing: border-box; position: absolute; left: calc(var(--g) - .45em); bottom: .25em; z-index: 4; cursor: pointer;
+  font: 600 var(--tiny) var(--sans); color: var(--mint); background: var(--scope); border: 1px solid var(--line); border-radius: 99px; padding: .15em .7em; }
+.sig-more:hover { background: var(--raised); }
+.sig-more:focus-visible { outline: var(--focus); outline-offset: 1px; }
+.sig-more[hidden] { display: none; }
+.sig-lanes > svg { display: block; }
+.sig-axisbox { flex: none; height: 2.1em; }
+.sig-axisbox > svg { display: block; overflow: visible; }
+.sig-empty { padding: 1em var(--g); color: var(--muted); font-size: var(--sm); }
+
+.sig svg text { font: var(--tiny) var(--mono); }
+.sig svg text:not([fill]) { fill: var(--muted); }
+.sig svg text.lab { font: 530 var(--sm) var(--sans); }
+.sig svg text.lab.pick { cursor: pointer; }
+.sig svg text.lab.pick:hover { text-decoration: underline; }
+.sig svg text.msg { font: var(--sm) var(--sans); fill: var(--sub); paint-order: stroke; stroke: var(--scope); stroke-width: 5px; stroke-linejoin: round; }
+.sig svg text.msg.dim { fill: var(--muted); }
+.sig svg text.mk { font-size: calc(var(--tiny) - 1px); paint-order: stroke; stroke: var(--scope); stroke-width: 3px; stroke-linejoin: round; }
+.sig svg text.zone { fill: var(--mint); fill-opacity: .8; letter-spacing: .04em; }
+.sig svg text.unitno { font-size: calc(var(--tiny) - 2px); }
+.sig svg text.hv { fill: var(--ink); visibility: hidden; }
+.sig svg text.unit { fill: var(--muted); }
+.sig.hovering svg text.scale { visibility: hidden; }
+.sig.hovering svg text.hv { visibility: visible; }
+
+.sig-area { position: absolute; top: 0; bottom: 0; touch-action: none; z-index: 2; }
+.sig-area[role] { cursor: ew-resize; }
+.sig-area:focus-visible { outline: none; }
+.sig-area:focus-visible .sig-needle { box-shadow: 0 0 0 1px var(--mint), 0 0 10px #84efd075; }
+.sig-needle { position: absolute; top: 0; bottom: 2.1em; width: 1.6px; margin-left: -.8px; background: var(--mint); box-shadow: 0 0 10px #84efd075; pointer-events: none; font-size: var(--sm); }
+.sig-needle::before { content: ""; position: absolute; left: -4px; top: -1px; border: 5px solid transparent; border-top: 7px solid var(--mint); }
+.sig-guide { position: absolute; top: 0; bottom: 2.1em; width: 1px; background: var(--sub); opacity: .45; pointer-events: none; font-size: var(--sm); }
+.sig-guidet { position: absolute; bottom: 1px; transform: translateX(-50%); font: var(--tiny)/1.5 var(--mono); color: var(--ink); background: var(--raised);
+  border: 1px solid var(--line); padding: 0 .45em; border-radius: 3px; pointer-events: none; white-space: nowrap; z-index: 1; }
+/* while the guide shows its time on the axis, the tick numbers step back */
+.sig.hovering .sig-axisbox text { opacity: .3; }
+.sig-needle[hidden], .sig-guide[hidden], .sig-guidet[hidden] { display: none; }
+
+.sig-msg { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 3; pointer-events: none;
+  font: 600 var(--sm) var(--sans); color: var(--mint); background: #0c1117e6; padding: .35em .9em; border-radius: var(--radius); border: 1px solid var(--hair); }
+.sig-msg[hidden] { display: none; }
+.sig.stale .sig-lanes svg .actual, .sig.stale .sig-lanes svg .verdict { opacity: .4; }
+.sig.stale .sig-needle { opacity: .35; }
+
+/* behaviour view (swim) beside the lanes */
+.sig-view { flex: none; width: 188px; min-height: 0; margin: .5em 0 .5em 0; padding: 0 var(--g) 0 12px; border-left: 1px solid var(--hair); display: flex; flex-direction: column; }
+.sig-view h3 { font: 600 var(--tiny) var(--sans); color: var(--sub); }
+.sig-view h3 .sub { color: var(--muted); font-weight: 400; margin-left: .3em; }
+.sig-view .stage { flex: 1; min-height: 0; position: relative; }
+.sig-view .stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* ---------- compact tier ---------- */
+@media (max-height: 619px), (max-width: 1149px) {
+  .sig-strip { padding: 0 12px; gap: 0; }
+  .sig .light { padding: 0 7px; }
+  .sig-key { display: none; }
+  .sig.idle .sig-key { display: flex; }
+  .sig-time { min-width: 6.6em; }
+  .sig-axisbox { height: 24px; font-size: 12px; }
+  .sig-needle, .sig-guide { bottom: 24px; font-size: 12px; }
+  .sig-more { left: 12px; bottom: 3px; padding: 0 .6em; }
+  .sig svg text.lab { font-size: 12px; }
+  .sig-view { width: 150px; padding-right: 12px; }
+}

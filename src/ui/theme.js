@@ -1,11 +1,15 @@
 // Colours, part glyphs and number formatting shared by every screen.
 import { s } from './dom.js';
 
+// Values follow the redesign tokens in styles/base.css (PROPOSAL.md "Visual tokens").
+// Every old key is kept; new code uses the token names (mint, ink, sub, ...).
 export const C = {
-  bg: '#14181f', panel: '#1b2029', item: '#222833', line: '#2b3341', grid: '#20262f',
-  text: '#e3e8ef', dim: '#8d98a8', faint: '#5d6775',
-  exc: '#ff9a3c', inh: '#5aa9ff', mod: '#b58cff', input: '#aab4c2',
-  pass: '#4cd07d', fail: '#ff5c5c', accent: '#ffd23f',
+  bg: '#10151b', panel: '#151c24', item: '#202a34', line: '#384653', grid: '#27323c',
+  text: '#eff3f6', dim: '#91a2b2', faint: '#5f6e7c',
+  exc: '#ffa558', inh: '#65b6ff', mod: '#c59aff', input: '#c0ccda',
+  pass: '#84efd0', fail: '#ff9385', accent: '#84efd0',
+  mint: '#84efd0', ink: '#eff3f6', sub: '#b6c2cc', muted: '#91a2b2', hair: '#2a343e',
+  scope: '#0c1117', bench: '#151c24', raised: '#202a34', base: '#10151b', tint: '#1e3b38', dark: '#0b2722',
 };
 
 // Broadcast (modulatory) transmitters are drawn purple; glutamate, GABA and
@@ -25,6 +29,15 @@ export function role(parts, type, opts = {}) {
   return 'exc';
 }
 export const roleColour = (r) => ({ exc: C.exc, inh: C.inh, mod: C.mod, input: C.input, neutral: C.input }[r] || C.dim);
+
+/** 'exc' | 'inh' | 'mod' | 'input' for a receptor, by the sign of its effect (compare roles, not colours). */
+export function receptorRole(p) {
+  if (!p) return 'input';
+  if (p.params?.mod || MOD_TX.has(p.transmitter)) return 'mod';
+  if (p.sign < 0) return 'inh';
+  if (p.sign > 0) return 'exc';
+  return 'input';
+}
 
 /** Colour of a receptor/edge by the sign of its effect. */
 export function receptorColour(p) {
@@ -131,3 +144,34 @@ const ABBR = {
 };
 /** A very short label: the standard abbreviation if there is one, else tinyName. */
 export const abbrName = (p, max = 12) => (p && ABBR[p.id]) || tinyName(p, max);
+
+const cap = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
+
+/** The name a node goes by when nothing else is known: its label, else its part. */
+function baseName(parts, n) {
+  if (n.label) return cap(String(n.label).trim());
+  const p = parts?.[n.type];
+  if (!p) return cap(String(n.type || n.id));
+  if (p.kind === 'population') return ABBR[p.id] || tinyName(p, 18);
+  return tinyName(p, 18);
+}
+
+/**
+ * One stable display name per node, shared by canvas, scope, inspector and
+ * brief: the node's label, else its part's short name; where a name repeats,
+ * the nodes are numbered in build order ("Pyramidal 1", "Pyramidal 2").
+ * Returns Map<nodeId, string>.
+ */
+export function nodeLabels(build, parts) {
+  const nodes = build?.nodes || [];
+  const names = nodes.map((n) => baseName(parts, n));
+  const total = new Map();
+  for (const b of names) total.set(b, (total.get(b) || 0) + 1);
+  const seen = new Map(), out = new Map();
+  nodes.forEach((n, i) => {
+    const b = names[i];
+    if (total.get(b) > 1) { const k = (seen.get(b) || 0) + 1; seen.set(b, k); out.set(n.id, `${b} ${k}`); }
+    else out.set(n.id, b);
+  });
+  return out;
+}

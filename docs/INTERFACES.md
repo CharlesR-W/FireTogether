@@ -23,7 +23,11 @@ src/game/run.js            runLevel(level, build)
 src/game/save.js           localStorage save
 src/game/cards.js          notebook -> Anki TSV
 src/levels/chN.js          one file per chapter: { chapter, levels }
-src/ui/*.js                interface
+src/ui/*.js                interface; the level screen (level.js) is three regions:
+                             the brief with one rail slot (palette.js, sidebar.js,
+                             inspector.js), the bench (canvas.js, benchgeo.js) and
+                             the instrument (scope.js, lanes.js, plotkit.js,
+                             targets.js), on one playback clock (playback.js)
 test/*.test.js             node --test
 scripts/                   shot.mjs (screenshot), enumerate.mjs, ui checks
 ```
@@ -302,7 +306,32 @@ For tools and tests the page exposes `window.FT`:
 the `runLevel` output), `FT.state()`. Also `FT.levels()` (id, title, engine,
 chapter, view of each level), `FT.level()` (the open level) and
 `FT.levelEntries()` (every statement and experiment id of the current levels),
-`FT.toldEntries()` (the statement ids marked `told`).
+`FT.toldEntries()` (the statement ids marked `told`), `FT.frame()` (the playback
+clock's frame `{ t, lo, hi, playing, speed, sampleIndex }` on a level, else null).
+`FT.run()` runs at once and leaves the scope at the end of the result without
+playing; clicking Run plays it back. Replaying, scrubbing and stepping never run
+the simulation again or record an attempt.
+
+Interface modules: `playback.js` (the clock shared by scope, bench and behaviour
+views; pure, tested in Node), `targets.js` (`describeTargets`: what each test
+measures, for the brief's rows and the scope's marks), `lanes.js` and `plotkit.js`
+(the scope's lanes and plotting helpers), `benchgeo.js` (bench geometry: fit,
+hit picking, edge paths; pure). `level.js` owns one rail slot in the brief:
+`openRail(kind, content, returnFocus)` / `closeRail()` for parts, synapse,
+inspector, drugs, hint, attempts, rules, timescales and full test.
+
+DOM hooks the checks rely on (keep them): `[data-act=begin]`, `[data-act=run]`,
+`[data-act=debrief]` (shown after a pass; the debrief never opens by itself),
+`[data-tool=wire]` / `[data-tool=move]` (`aria-pressed`), `svg.canvas`,
+`g.node[data-id]` with its `.hit` pad (the whole cell is the wiring target, at
+least 44 CSS px across; there is no `.handle`), `.rail` (the open panel),
+`.part.drag[data-part]` (in the parts rail, opened by Add cell), `.popover .btn.go`
+(the synapse editor), `.inspector` with `.scope-toggle`, `.bench .status` (the
+inline line that says why a wire or edit was refused; no toast),
+`.attempts .att` (in the Attempts rail), `.sig-area` and `.sig [data-act=rewind|prev|toggle|next]`
+(scope transport), `.sig-lanes [data-id]` (one per node lane), `.modal`,
+`.modal .exp-opt`, `.modal select.blank`, `.next-lock` (why the next job is still
+locked), the "Export flashcards" label.
 
 URL parameters: `?level=3-4` opens a level, `&unlock` opens every level,
 `&ref` loads the level's reference build (spoiler; for tools), `&reset` wipes
@@ -312,7 +341,7 @@ Save: `localStorage['firetogether.v1']` =
 `{ levels: { [id]: { solved, best: {cells, edges, energy}, build, attempts: [] } }, notebook: { [stmtId]: true }, settings: {} }`.
 Additions: `notebook[experimentId] = true` once an experiment has been seen,
 `levels[id].experiment = { id, picked, right }` (the prediction made), and
-`settings.tourDone` (the first-level pointer has been shown), `settings.exportTold`
+`settings.tourDone` (the retired first-level pointer was shown; no longer written), `settings.exportTold`
 (include told statements in the flashcard export). Saved builds are
 repaired on load against the current level (unknown parts, missing fixed nodes
 and dangling synapses are dropped or restored), so levels may change freely.
@@ -324,7 +353,7 @@ notebook entries from both. If storage refuses, a banner says progress is not be
 
 Population nodes whose `opts.base` or part `params.base` is above 0 are marked
 "tonic N Hz" on the canvas before any run. `palette.drugs` also appear as a
-row of switches above the canvas, labelled with `params.class` and `targets`.
+row of switches in the Drugs panel (bench toolbar), labelled with `params.class` and `targets`.
 With `palette.doses`, a given drug shows one chip per dose: "low / standard / high"
 when there are three, otherwise "×0.3" and so on. Experiment labels name dose changes.
 

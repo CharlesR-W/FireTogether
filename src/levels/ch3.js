@@ -614,7 +614,7 @@ const keepTime = {
   title: 'Keep time',
   engine: 'spiking',
   client: 'Neocortex, layer 2/3',
-  job: 'A steady drive arrives at three pyramidal cells. Make them fire together in steady volleys, 30 to 80 a second, at all three drive levels, with the pyramidal cells leading each volley (at least 70% of inhibitory spikes just after a pyramidal spike), and no cell above 75 spikes a second at its busiest.',
+  job: 'A steady drive arrives at three pyramidal cells. Make them fire together in steady volleys, 30 to 80 a second, at all three drive levels, with the pyramidal cells leading each volley (at least 70% of inhibitory spikes just after a pyramidal spike). Do not let them get too busy: over any fifth of a second, the excitatory cells may average no more than 75 spikes a second each, and no one cell may go above 150.',
   palette: motifPalette(['pyr', 'pv', 'som']),
   rules: ['inputs-excite'],
   start: gammaBare,

@@ -36,11 +36,20 @@ No build step. Serve the folder with any static server and open `index.html`.
 
 ```sh
 npm test                           # engine, level and interface-logic tests
-node scripts/ui-check.mjs --big    # plays every level in headless Chromium
+node scripts/ui-check.mjs          # every level in headless Chromium at 960x470 and 1366x768
+node scripts/ui-check.mjs --big    # the full run: also 1920x1080
 node scripts/play.mjs --list       # play in the terminal
 ```
 
 Useful URL parameters: `?unlock` (all levels open), `?level=3-4`, `?reset`.
+
+The interface is built for a laptop browser window of about 960x470 CSS px and
+must also fit 1366x768 and 1920x1080 without the page scrolling. The UI check
+opens every level at each size (no errors, no page scroll, wiring targets at
+least 44 px, the reference build passes), walks the debriefs, and drives one
+build with the mouse: Add cell, wire two cells by clicking each, a refused wire,
+Move and inspect, Run and play back, scrub, Attempts. Options: `--only 3-4`,
+`--size 960x470`, `--proof 3-4`.
 
 ## Layout
 

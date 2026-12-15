@@ -1,4 +1,4 @@
-// The timescale ruler: a log axis from 0.1 ms to 1 week with a tick for every
+// The timescale ruler (opened in the rail): a log axis from 0.1 ms to 1 week with a tick for every
 // part that has a tau. Parts on the canvas are bright; palette parts are dim.
 // A part with a slow clock as well (tauSlow, e.g. a modulatory receptor that
 // adapts over days) gets a second, dashed tick.
@@ -44,78 +44,49 @@ function colourOf(parts, id) {
   return C.soft || '#c9d1dc';
 }
 
+/** A vertical log axis (fast at the top, slow at the bottom) that fits the narrow
+ *  rail. Each timed part gets a dot on the axis and a label to its right; labels
+ *  that would collide are pushed apart along the axis and joined to their dot by
+ *  a leader line. Bright: on the bench. Dim: only in the parts list. */
 export function renderRuler(host, { parts, level, build }) {
-  const W = Math.max(300, host.clientWidth - 22), H = 60;
-  const L = 8, R = W - 26;
-  const x = (t) => L + ((Math.log10(Math.max(T0, Math.min(T1, t))) - Math.log10(T0)) / (Math.log10(T1) - Math.log10(T0))) * (R - L);
-  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, height: H });
-  const ya = 43;
-  svg.append(s('line', { x1: L, x2: R, y1: ya, y2: ya, stroke: '#4a5363' }));
-  for (const [t, lab] of DECADES) {
-    svg.append(s('line', { x1: x(t), x2: x(t), y1: ya, y2: ya + 3, stroke: '#4a5363' }));
-    svg.append(s('text', { x: x(t), y: ya + 14, 'text-anchor': t === T0 ? 'start' : t === T1 ? 'end' : 'middle' }, lab));
-  }
   const { used, palette } = tauParts(parts, level, build);
   const tick = (id, on, slow) => {
     const p = parts[id], tau = slow ? slowTau(p) : p.tau;
     if (!(tau > 0)) return null;
-    const when = slow ? p.tauSlowLabel || `~${fmtTau(tau)}` : p.tauLabel || '';
-    return { id, on, slow, x: x(tau), text: abbrName(p) + (slow ? ' adapts' : ''),
+    const when = slow ? p.tauSlowLabel || `~${fmtTau(tau)}` : p.tauLabel || fmtTau(tau);
+    return { id, on, slow, tau, text: abbrName(p, 18) + (slow ? ' adapts' : ''), when,
       title: slow ? `${p.name}: adapts over ${when}` : `${p.name}: ${when}` };
   };
   const items = [...used.map((id) => [id, true]), ...palette.map((id) => [id, false])]
-    .flatMap(([id, on]) => [tick(id, on, false), tick(id, on, true)]).filter(Boolean)
-    .sort((a, b) => (a.on === b.on ? a.x - b.x : a.on ? -1 : 1));
-  const ROW_Y = [9, 20, 31];
-  const rows = ROW_Y.map(() => []);
-  const GAP = 7;   // clear space between neighbouring labels
-  const overlap = (r, a, b) => r.reduce((acc, [p, q]) => acc + Math.max(0, Math.min(b, q) - Math.max(a, p)), 0);
-  // Leader lines must not cross each other or run through another label
-  // (labels crowd where several parts adapt over about a week).
-  const segs = [], boxes = [];
-  const xAt = (g, y) => (g.y2 === g.y1 ? g.x1 : g.x1 + ((g.x2 - g.x1) * (y - g.y1)) / (g.y2 - g.y1));
-  const hitsBox = (g, b) => {
-    const yt = Math.max(b.yt, g.y1), yb = Math.min(b.yb, g.y2);
-    if (yt > yb) return false;
-    const xa = xAt(g, yt), xb = xAt(g, yb);
-    return Math.max(xa, xb) > b.a && Math.min(xa, xb) < b.b;
-  };
-  const cross = (g, q) => {
-    const d = (q.y2 - q.y1) * (g.x2 - g.x1) - (q.x2 - q.x1) * (g.y2 - g.y1);
-    if (!d) return false;
-    const u = ((q.x2 - q.x1) * (g.y1 - q.y1) - (q.y2 - q.y1) * (g.x1 - q.x1)) / d;
-    const v = ((g.x2 - g.x1) * (g.y1 - q.y1) - (g.y2 - g.y1) * (g.x1 - q.x1)) / d;
-    return u > 0 && u < 1 && v > 0 && v < 1 && g.y1 + u * (g.y2 - g.y1) < ya - 2;   // meeting at the axis is fine
-  };
-  const tangles = (g, b) => segs.filter((q) => cross(g, q) || hitsBox(q, b)).length + boxes.filter((q) => hitsBox(g, q)).length;
-  // Each label tries every row, first centred on its tick, then nudged sideways
-  // further each time (the leader line shows whose it is). Overlap with other
-  // labels costs most; among places that overlap equally, fewest tangles wins. A canvas part that finds no
-  // clean place takes the cheapest; a palette part is left unlabelled.
-  for (const it of items) {
-    const w = it.text.length * 6.1 + GAP;
-    const clampC = (c) => Math.max(L + w / 2, Math.min(R + 20 - w / 2, c));
-    const tries = [0, -0.5, 0.5, -1, 1, -1.5, 1.5, -2.2, 2.2, -3, 3].map((f) => clampC(it.x + f * w));
-    let best = null;
-    for (const c of tries) for (let k = 0; k < rows.length; k++) {
-      const g = { x1: c, y1: ROW_Y[k] + 3, x2: it.x, y2: ya };
-      const b = { a: c - w / 2 + GAP / 2, b: c + w / 2 - GAP / 2, yt: ROW_Y[k] - 8, yb: ROW_Y[k] + 2 };
-      const ov = overlap(rows[k], c - w / 2, c + w / 2), o = ov * 1000 + tangles(g, b);   // overlap first, then tangles
-      if (!best || o < best.o) best = { o, ov, c, k, g, b };
-      if (o === 0) break;
-    }
-    if (best.ov > 0 && !it.on) { it.row = -1; continue; }
-    rows[best.k].push([best.c - w / 2, best.c + w / 2]); it.row = best.k; it.lx = best.c;
-    segs.push(best.g); boxes.push(best.b);
+    .flatMap(([id, on]) => [tick(id, on, false), tick(id, on, true)]).filter(Boolean);
+  const fs = parseFloat(getComputedStyle(host).getPropertyValue('--tiny')) || 12;   // the rail's small type
+  const LINE = Math.round(fs * 1.3);                 // label pitch
+  const W = Math.max(220, (host.clientWidth || 260) - 4);
+  const room = (host.closest('.rail-body')?.clientHeight || 0) - 70;
+  const H = Math.max(320, room, items.length * LINE + 40);
+  const T = 12, B = H - 12, AX = Math.round(fs * 4.9), LX = AX + Math.round(fs * 2.6);   // axis x; labels start at LX
+  const y = (t) => T + ((Math.log10(Math.max(T0, Math.min(T1, t))) - Math.log10(T0)) / (Math.log10(T1) - Math.log10(T0))) * (B - T);
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'ruler-v' });
+  svg.append(s('line', { x1: AX, x2: AX, y1: T, y2: B, stroke: C.line || '#4a5363' }));
+  for (const [t, lab] of DECADES) {
+    svg.append(s('line', { x1: AX - 4, x2: AX, y1: y(t), y2: y(t), stroke: C.line || '#4a5363' }));
+    svg.append(s('text', { x: AX - 8, y: y(t) + fs * 0.3, 'text-anchor': 'end', class: 'dec' }, lab));
   }
-  for (const it of items.sort((a, b) => a.on - b.on)) {
-    const col = colourOf(parts, it.id);
-    const op = it.on ? 1 : 0.38;
-    svg.append(s('line', { x1: it.row >= 0 ? it.lx : it.x, x2: it.x, y1: it.row >= 0 ? ROW_Y[it.row] + 3 : ya - 5, y2: ya, stroke: col, 'stroke-opacity': op * 0.8, 'stroke-width': it.on ? 1.6 : 1,
-      'stroke-dasharray': it.slow ? '2 2' : null }));
-    svg.append(s('circle', { cx: it.x, cy: ya, r: it.on ? 2.6 : 1.8, fill: it.slow ? 'none' : col, stroke: it.slow ? col : null, 'fill-opacity': op, 'stroke-opacity': op }, s('title', null, it.title)));
-    if (it.row >= 0) svg.append(s('text', { x: it.lx, y: ROW_Y[it.row], 'text-anchor': 'middle', style: `fill:${col};fill-opacity:${op}` },
-      s('title', null, it.title), it.text));
+  // one-dimensional de-overlap: in axis order, push each label below the last,
+  // then, if the stack runs off the bottom, pull the tail back up
+  items.sort((a, b) => y(a.tau) - y(b.tau) || (b.on - a.on));
+  let last = -Infinity;
+  for (const it of items) { it.ly = Math.max(y(it.tau), last + LINE); last = it.ly; }
+  let floor = B;
+  for (let i = items.length - 1; i >= 0; i--) { if (items[i].ly > floor) items[i].ly = floor; floor = items[i].ly - LINE; }
+  for (const it of [...items].sort((a, b) => a.on - b.on)) {
+    const col = colourOf(parts, it.id), op = it.on ? 1 : 0.42, ya = y(it.tau);
+    svg.append(s('polyline', { points: `${AX},${ya} ${AX + 14},${ya} ${LX - 6},${it.ly} ${LX - 2},${it.ly}`, fill: 'none', stroke: col,
+      'stroke-opacity': op * 0.8, 'stroke-width': it.on ? 1.4 : 1, 'stroke-dasharray': it.slow ? '2 2' : null }));
+    svg.append(s('circle', { cx: AX, cy: ya, r: it.on ? 3 : 2, fill: it.slow ? 'none' : col, stroke: it.slow ? col : null, 'fill-opacity': op, 'stroke-opacity': op }, s('title', null, it.title)));
+    svg.append(s('text', { x: LX, y: it.ly + fs * 0.3, style: `fill:${col};fill-opacity:${op}`, class: it.on ? 'on' : '' }, s('title', null, it.title), it.text,
+      s('tspan', { class: 'when', dx: 6 }, it.slow ? '' : it.when)));
   }
-  fill(host, h('h3', { style: { marginBottom: '0' } }, 'Timescales', h('span', { class: 'sub' }, '· bright: on the canvas, dim: in the parts list')), svg);
+  fill(host, h('p', { class: 'note' }, 'How long each part remembers. Bright: on the bench. Dim: in the parts list only. Dashed: a slow second clock.'),
+    items.length ? svg : h('p', { class: 'note' }, 'No timed parts on this level.'));
 }

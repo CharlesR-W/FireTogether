@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Map · Fire Together</title>
+<style>
+@font-face{font-family:Adwaita;src:url(AdwaitaSans.woff2);font-weight:100 900}
+@font-face{font-family:AdwaitaMono;src:url(AdwaitaMono.woff2)}
+:root{
+  color-scheme:dark;
+  --base:#10151b;--bench:#151c24;--scope:#0c1117;--raised:#202a34;
+  --hair:#2a343e;--line:#384653;--grid:#27323c;
+  --ink:#eff3f6;--sub:#b6c2cc;--muted:#91a2b2;
+  --mint:#84efd0;--tint:#1e3b38;--dark:#0b2722;--fail:#ff9385;
+  --exc:#ffa558;--inh:#65b6ff;--mod:#c59aff;--input:#c0ccda;
+  --sans:Adwaita,system-ui,sans-serif;--mono:AdwaitaMono,monospace;
+  --g:18px;--nav:44px;--rail:258px;--body:14px;--sm:13px;--tiny:12px;
+  --hit:32px;--title:28px;--h:40px;--signals:166px;--circle:40px;
+}
+@media(min-width:1150px) and (min-height:620px){
+  :root{--g:24px;--nav:52px;--rail:clamp(300px,23vw,352px);--body:16px;--sm:14px;--tiny:13px;--hit:36px;--title:36px;--h:54px;--signals:33vh;--circle:50px}
+}
+@media(min-width:1600px) and (min-height:900px){
+  :root{--g:34px;--nav:64px;--rail:clamp(366px,21vw,434px);--body:18px;--sm:16px;--tiny:15px;--hit:42px;--title:44px;--h:64px;--signals:33vh;--circle:62px}
+}
+*{box-sizing:border-box}
+html,body,h1,h2,p{margin:0}
+body{height:100dvh;display:grid;grid-template-rows:var(--nav) minmax(0,1fr);font:var(--body)/1.45 var(--sans);background:var(--base);color:var(--ink);font-feature-settings:"tnum"}
+button,a{appearance:none;color:inherit;font:inherit;cursor:pointer;background:none;border:none;padding:0;text-decoration:none}
+button,a,.inline{display:inline-flex;align-items:center;justify-content:center;gap:.52em;white-space:nowrap}
+button,a{min-height:var(--hit);padding:0 .65em;font-size:var(--sm);border-radius:6px;font-weight:530;color:var(--sub)}
+button:hover,a:hover{color:var(--ink);background:var(--raised)}
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.icon{width:1.24em;height:1.24em;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header{border-bottom:1px solid var(--hair);display:flex;align-items:center;padding:0 var(--g);gap:9px;background:var(--base)}
+.brand{display:flex;align-items:center;gap:10px;font-size:1.16em;letter-spacing:-.04em;font-weight:730;color:var(--ink);margin-right:12px}
+.brand svg{height:1.42em;width:auto}
+.sep{display:block;width:1px;height:1.35em;background:var(--line);margin:0 6px;flex:none}
+.spacer{flex:1}
+.mono{font:var(--tiny)/1.35 var(--mono)}
+.primary{color:var(--dark);background:var(--mint);font-weight:690;padding:0 1.05em}
+.primary:hover{background:#bafbe8;color:var(--dark)}
+.square{min-width:var(--hit);padding:0}
+.tone{color:var(--mint)}
+b,strong{font-weight:640}
+h1{font-size:var(--title);letter-spacing:-.047em;line-height:1.12;font-weight:675}
+h2{font-weight:620;font-size:1.05em;letter-spacing:-.015em}
+.kicker{display:flex;gap:9px;color:var(--mint);align-items:center;font-weight:580;font-size:var(--sm)}
+.kicker span{font:1em var(--mono)}
+.kicker i{width:22px;height:1px;background:currentColor;opacity:.58}
+small{font-size:var(--sm);color:var(--muted)}
+main{width:min(100%,1550px);margin:auto;display:grid;grid-template-columns:32% 1fr;height:min(100%,880px);min-height:0}
+aside{padding:var(--p) var(--g);display:flex;flex-direction:column;border-right:1px solid var(--hair)}
+main{--p:clamp(20px,4.2vh,50px)}
+nav{margin:var(--p) 0 0;display:grid;gap:.28em}
+nav button{justify-content:flex-start;gap:.85em;font-size:var(--body);font-weight:510;padding:0 .82em;height:clamp(43px,7.6vh,74px)}
+nav .mono{color:var(--muted)}
+nav button .icon,nav button .count{margin-left:auto}
+nav .done .icon,.done>.icon,.done .check{color:var(--mint)}
+nav button.pick{background:var(--tint);color:var(--mint)}
+nav .pick .mono{color:inherit}
+nav button:disabled{opacity:1;color:var(--muted)}
+.progress{display:flex;gap:3px;margin:.85em 0 .45em}
+.progress i{height:6px;flex:1;background:var(--line);border-radius:1px}
+.progress .filled{background:var(--mint)}
+aside>p{font-size:var(--sm);color:var(--sub)}
+aside>p b{color:var(--ink)}
+section{display:grid;grid-template-rows:auto 1fr;min-height:0;padding:var(--p) calc(var(--g)*1.7)}
+.intro{display:flex;align-items:center;gap:var(--g);padding-bottom:calc(var(--p)*.9)}
+.intro h1{font-size:calc(var(--title)*1.21);margin-top:.14em}
+.intro p{max-width:32em;color:var(--sub);margin-top:.7em}
+.plate{flex:none;width:36%;height:auto}
+.jobs{border-top:1px solid var(--line);display:grid;grid-template-rows:repeat(7,1fr);min-height:0}
+.row{display:grid;grid-template-columns:3.5em minmax(0,1fr) auto;align-items:center;border-bottom:1px solid var(--hair);padding:0 1.12em;gap:.7em;font-size:1.12em}
+.row .mono{font-size:.85em;color:var(--muted)}
+.row .title{font-weight:520;letter-spacing:-.018em}
+.row .check{display:flex;align-items:center;gap:.52em;font-size:var(--sm)}
+.row .check .icon{width:1.1em}
+.row.locked{color:var(--muted)}
+.row.locked .icon{width:1em}
+.row.pick{background:linear-gradient(90deg,#19312f,#142623);box-shadow:inset 3px 0 var(--mint);border-color:transparent}
+.row.pick .title{font-weight:660}
+.row.pick .mono{color:var(--mint)}
+.row a{font-size:.85em}
+aside .extra{margin-top:auto;display:flex;gap:12px;color:var(--sub);font-size:var(--sm);padding:1.2em .4em 0}
+aside .extra .icon{margin-top:1px;color:var(--mint)}
+@media(max-height:619px),(max-width:1149px){
+  main{--p:17px;grid-template-columns:293px 1fr}
+  .intro p{font-size:var(--sm);margin-top:.45em;max-width:30em}
+  .intro h1{font-size:var(--title)}
+  .row{font-size:15px}
+  section{padding:var(--p) 25px}
+  .plate{width:33%}
+  nav{gap:1px;margin-top:12px}
+  nav button{height:40px}
+  aside .extra{font-size:12px;gap:8px;padding:.75em .5em 0}
+  .progress{margin:.65em 0 .35em}
+}
+@media(min-height:900px){main{border:1px solid var(--hair);border-radius:12px}aside{background:#131a21}}
+
+</style>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 33 26" stroke-width="2.7" stroke-linecap="round" fill="none"><path d="M2 14v5m6-14v15m6-9v13m6-22v14m6-10v8m5-4v5" stroke="var(--mint)"/></svg>Fire Together</div>
+  <span style="flex:1"></span><button><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M6 3H20V21H6Q3 21 3 18V6Q3 3 6 3ZM3 18Q3 15 6 15H20M8 8h7"/></svg> House rules</button>
+  
+  <button><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M12 6Q8 3 2 5V20Q8 18 12 21Q16 18 22 20V5Q16 3 12 6V21"/></svg> Notebook</button><button><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M9 9a3 3 0 1 1 4 2.83Q12 12 12 14M12 17h.01M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0"/></svg> Help</button>
+</header>
+<main>
+  <aside>
+    <h1>Circuit map</h1>
+    <div class="progress" aria-hidden="true"></div>
+    <p><b>14</b> of 38 jobs solved</p>
+    <nav aria-label="Chapters">
+      <button class="done"><span class="mono">01</span> One cell <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M4 12l5 5L20 6"/></svg></button>
+      <button class="done"><span class="mono">02</span> One synapse <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M4 12l5 5L20 6"/></svg></button>
+      <button class="pick"><span class="mono">03</span> Motifs <span class="count mono">3/7</span></button>
+      <button disabled><span class="mono">04</span> Learning <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3"/></svg></button>
+      <button disabled><span class="mono">05</span> Canonical circuits <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3"/></svg></button>
+      <button disabled><span class="mono">06</span> Modulators and drugs <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3"/></svg></button>
+    </nav>
+    <div class="extra"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3"/></svg> <span>Solve one more job in Motifs to open Learning.</span></div>
+  </aside>
+  <section>
+    <div class="intro">
+      <div>
+        <div class="kicker">Chapter 3 of 6</div>
+        <h1>Motifs</h1>
+        <p>A few cells wired in the right pattern can do what no single cell can. The same circuits turn up from the spinal cord to the cortex.</p>
+      </div>
+      <svg class="plate" viewBox="0 0 300 136" aria-hidden="true"></svg>
+    </div>
+    <div class="jobs">
+      <div class="row done"><span class="mono">3-1</span><span class="title">Only together</span><span class="check"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M4 12l5 5L20 6"/></svg> Solved</span></div>
+      <div class="row done"><span class="mono">3-2</span><span class="title">Turn it down</span><span class="check"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M4 12l5 5L20 6"/></svg> Solved</span></div>
+      <div class="row done"><span class="mono">3-3</span><span class="title">Loudest wins</span><span class="check"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M4 12l5 5L20 6"/></svg> Solved</span></div>
+      <div class="row pick"><span class="mono">3-4</span><span class="title">Keep time</span><a class="primary" data-act="begin" href="level.html">Continue <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M3 12h17m-7-7 7 7-7 7"/></svg></a></div>
+      <div class="row locked"><span class="mono">3-5</span><span class="title">Swim</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3"/></svg></div>
+      <div class="row locked"><span class="mono">3-6</span><span class="title">Open the gate</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3"/></svg></div>
+      <div class="row locked"><span class="mono">3-7</span><span class="title">Hold that thought</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path  d="M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3"/></svg></div>
+    </div>
+  </section>
+</main>
+<script>
+document.querySelector('.progress').innerHTML='<i class="filled"></i>'.repeat(14)+'<i></i>'.repeat(24);
+// Decorative spike raster. The scattered spikes on the left fall into step.
+let seed=8;
+function rnd(){seed=(seed*16807)%2147483647;return seed/2147483647}
+let lines='';
+for(let i=0;i<9;i++){
+  const y=i*15+3, inhibitory=i>6;
+  let d='';
+  for(let x=3+rnd()*15;x<159;x+=10+rnd()*20)d+='M'+x.toFixed(1)+' '+y+'v10';
+  for(let j=0;j<5;j++){
+    if(rnd()>.87&&j<4)continue;
+    const x=170+28*j+(inhibitory?5:0)+rnd()*(4-j)*2;
+    d+='M'+x.toFixed(1)+' '+y+'v10';
+  }
+  lines+='<path stroke="var(--'+(inhibitory?'inh':'exc')+')" d="'+d+'" stroke-width="2" stroke-linecap="round"/>';
+}
+document.querySelector('.plate').innerHTML=lines;
+</script>
+
+</body>
+</html>
