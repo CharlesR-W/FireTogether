@@ -2,9 +2,9 @@
 // See the header of src/engine/rate.js for what each class does.
 //
 // params:
-//   class    'agonist' | 'antagonist' | 'pam' | 'reuptake' | 'enzyme' |
-//            'precursor' | 'releaser' | 'channel'
-//   targets  receptor ids (agonist, antagonist, pam), transmitter ids
+//   class    'agonist' | 'antagonist' | 'partial' | 'pam' | 'reuptake' |
+//            'enzyme' | 'precursor' | 'releaser' | 'channel'
+//   targets  receptor ids (agonist, antagonist, partial, pam), transmitter ids
 //            (reuptake, enzyme, precursor, releaser: 'da', 'ne', '5ht', 'ach')
 //            or 'nav' (channel)
 //   dose     default 1 (build.drugs may give { id, dose })
@@ -31,6 +31,14 @@ export default {
     where: 'every D2 receptor',
     sign: -1, transmitter: 'da',
     params: { class: 'antagonist', targets: ['d2'] },
+  }),
+  d2partial: drug({
+    name: 'D2 partial agonist',
+    blurb: 'holds D2 at a middling level',
+    card: 'An antipsychotic that is a partial agonist, for example aripiprazole. It competes with dopamine but only weakly activates the receptor, so it lowers the signal where dopamine is high and leaves it almost unchanged where dopamine is normal. That is why it causes less stiffness and less prolactin rise than a full blocker.',
+    where: 'every D2 receptor',
+    sign: 0, transmitter: 'da',
+    params: { class: 'partial', targets: ['d2'] },
   }),
   daagonist: drug({
     name: 'Dopamine agonist',

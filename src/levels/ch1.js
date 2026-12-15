@@ -8,12 +8,16 @@
 //   1-2 three lines; only all three together may fire  -> each line at strength 1 (default 2 fails)
 //   1-3 adapt to a long step, stay quiet when inhibition lifts   -> kca (kv3 tempts: "potassium"; t, h spoil)
 //   1-4 starts as the 1-3 cell (kca): follow 200 Hz, never tire -> add kv3 AND remove kca
-//   1-5 burst after 200 ms of inhibition, not after 20 ms        -> t   (h tempts: "helps rebound"; spoils)
+//   1-5 burst after 200 ms of deep inhibition only; single spikes; steady -> t only (h, kca, kv3 each fail)
 //   1-6 beat by itself at a few Hz                               -> h + kca (h alone races)
 // A channel sweep over all 16 subsets for each level is in the comment above that level
 // (also: node scripts/enumerate.mjs <id>, which tries channel subsets on editable nodes).
+// (Under a 0.5 ms pulse the trace is drawn at the spike top for the whole pulse, so spike
+// width is read on the long step, not the pulse train.)
 // The electrode's current pulses are used in 1-4 rather than an input line because a
-// strength-3 AMPA input (2 ms decay) makes a Kv3 cell fire doublets.
+// strength-3 AMPA input (2 ms decay) makes a Kv3 cell fire doublets (1-5 uses exactly that).
+
+import { parts } from '../engine/parts/index.js';
 
 const CH = ['kca', 'kv3', 't', 'h'];
 const LEAD = 100; // ms of quiet before every stimulus in the channel levels
@@ -56,16 +60,33 @@ const hz = (n, ms) => Math.round((n * 1000) / ms);
 const mv = (x) => `${Math.round(x)}`.replace('-', '−') + ' mV';
 const vAt = (r, id, t) => r.nodes[id].v[Math.min(r.nodes[id].v.length - 1, Math.round(t / r.dt))];
 
-// Width in ms of the first spike at or after t0 (the time the voltage sits at the spike's top).
+// Typical (median) spike width in ms from t0 on: the time the trace sits at the drawn spike
+// top (+20 mV). A Kv3 spike's 0.3 ms is drawn 0.2-0.5 ms wide depending on where it falls
+// between samples, so one spike is a poor sample; the median is 0.3. Null if no spike.
 function spikeWidth(r, m, id, t0 = 0) {
-  const s = m.spikesOf(r, id, t0)[0];
-  if (s == null) return null;
-  const v = r.nodes[id].v;
-  let i = Math.max(0, Math.round(s / r.dt) - 2);
-  while (i < v.length && v[i] < 0) i++;
+  const v = r.nodes[id].v, sdt = r.t[1] - r.t[0], runs = [];
   let n = 0;
-  while (i < v.length && v[i] >= 0) { n++; i++; }
-  return Math.round(n * r.dt * 10) / 10;
+  for (let i = Math.round(t0 / sdt); i < v.length; i++) {
+    if (Math.abs(v[i] - 20) < 1e-3) n++;
+    else if (n) { runs.push(n); n = 0; }
+  }
+  if (!runs.length) return null;
+  runs.sort((a, b) => a - b);
+  return Math.round(runs[runs.length >> 1] * sdt * 10) / 10;
+}
+
+// T-type channels ready to open (fraction recovered from inactivation), recomputed from the
+// voltage trace with the T-type part's own equations (src/engine/spiking.js, slow states).
+function tReady(r, id) {
+  const T = parts.t.params, v = r.nodes[id].v, t = r.t, out = new Float64Array(v.length);
+  let x = 1 / (1 + Math.exp((v[0] - T.hVhalf) / T.hk));
+  for (let k = 0; k < v.length; k++) {
+    const hinf = 1 / (1 + Math.exp((Math.min(v[k], -40) - T.hVhalf) / T.hk));
+    const tau = T.tauIn + (T.tauDe - T.tauIn) * hinf;
+    x = hinf + (x - hinf) * Math.exp(-(k ? t[k] - t[k - 1] : 0) / tau);
+    out[k] = x;
+  }
+  return out;
 }
 
 // Fails if the cell fired before the stimulus began (it should wait for input).
@@ -150,10 +171,6 @@ const threshold = {
       text: 'An input too weak to reach threshold gives {0}.',
       blanks: [{ answer: 'no spike, only a fading bump', options: ['a smaller spike', 'no spike, only a fading bump', 'a slower spike'] }],
       card: { q: 'What does "all or none" mean for a spike?', a: 'Past threshold a full-size spike; below it, none (spike size does not carry the input\'s size)' } },
-    { id: '1-1-c',
-      text: 'A spike lasts about {0}.',
-      blanks: [{ answer: '1 ms', options: ['0.01 ms', '1 ms', '20 ms', '100 ms'] }],
-      card: { q: 'How long does an action potential last?', a: 'About 1 ms' } },
     { id: '1-1-d', told: true,
       text: 'The spike\'s rising phase is {0} flowing in; the fall is {1} flowing out.',
       blanks: [
@@ -483,7 +500,8 @@ const slowDown = {
 // 20 current pulses (0.5 ms, 80 rheobase, ~30 mV each) at 200 Hz; then a step of 3 rheobase.
 //   pulses followed: none 15/20, kca 12, t 15, kv3 20, kca+kv3 20, kv3+t 20
 //   step opening -> late rate: kv3 120 -> 130 Hz, kca+kv3 60 -> 30 (tires), kca 50 -> 25
-//   anything with h: restless.   Spike width: 1 ms, 0.2 ms with Kv3.
+//   anything with h: restless.   Spike width (median): 1 ms, 0.3 ms with Kv3.
+//   Bare refractoriness: tref 2 ms plus a 10 mV threshold jump decaying over 15 ms; Kv3: 1 ms, 1 mV over 2 ms.
 
 const PULSE_HZ = 200, NPULSE = 20;
 const pulseTimes = Array.from({ length: NPULSE }, (_, k) => LEAD + (k * 1000) / PULSE_HZ);
@@ -496,14 +514,12 @@ const fastTrain = {
     const c = ports.cell;
     const hit = answered(r, m, c);
     const n = m.count(r, c, LEAD, 260);
-    const w = spikeWidth(r, m, c, LEAD);
     const readouts = [
       { label: 'pulses answered', value: `${hit} of ${NPULSE}`, ok: hit >= NPULSE - 1 && n <= NPULSE + 1 },
-      { label: 'spike width', value: w == null ? '—' : `${w} ms` },
       { label: 'spikes out', value: `${n}` },
     ];
     const fail = restless(r, m, c)
-      ?? (hit < NPULSE - 1 ? { id: 'falls-behind', text: `It answers the first few pulses, then misses many (${NPULSE - hit} of ${NPULSE}): each spike lasts ${w} ms and leaves the cell unready for the next pulse 5 ms later.` }
+      ?? (hit < NPULSE - 1 ? { id: 'falls-behind', text: `It answers the first few pulses, then misses many (${NPULSE - hit} of ${NPULSE}): after each spike this cell stays hard to fire for over 10 ms while its sodium channels recover (its refractory period), so a pulse 5 ms later often falls short.` }
         : n > NPULSE + 1 ? { id: 'extra', text: 'It fires extra spikes between the pulses.' } : null);
     return verdict(readouts, fail);
   },
@@ -517,9 +533,11 @@ const strongStep = {
     const c = ports.cell;
     const early = hz(m.count(r, c, LEAD, LEAD + 100), 100), late = hz(m.count(r, c, 500, 700), 200);
     const ok = late >= 0.75 * early && early > 0;
+    const w = spikeWidth(r, m, c, LEAD);
     const readouts = [
       { label: 'first 100 ms', value: `${early} Hz` },
       { label: 'last 200 ms', value: `${late} Hz`, ok },
+      { label: 'spike width', value: w == null ? '—' : `${w} ms` },
     ];
     const brake = channelsOf(build, c).includes('kca')
       ? 'Something in the cell builds up with each spike and holds it back.'
@@ -547,7 +565,7 @@ const keepUp = {
   ],
   reveal: {
     title: 'How the brain does it: the fast-spiking PV basket cell',
-    text: 'Kv3 potassium channels open and close within a fraction of a millisecond, so each spike is narrow (about 0.3 ms at half height in real PV cells, against roughly 1 ms in a pyramidal cell) and the cell is ready again almost at once. PV basket cells use this to fire at 200 Hz or more for as long as they are driven, with little adaptation, and so deliver fast, precisely timed inhibition. Real PV cells also have a short membrane time constant, about 10 ms; the PV cell this level unlocks has one too.',
+    text: 'Kv3 potassium channels open and close within a fraction of a millisecond, so each spike is narrow (about 0.3 ms at half height in real PV cells, against roughly 1 ms in a pyramidal cell) and the cell is ready again almost at once. PV basket cells use this to follow inputs at 200 Hz or more and, driven hard and steadily, to keep firing at well over 100 Hz with little slowing, and so deliver fast, precisely timed inhibition. Real PV cells also have a short membrane time constant, about 10 ms; the PV cell this level unlocks has one too.',
   },
   unlocks: ['pv'],
   notebook: [
@@ -558,11 +576,11 @@ const keepUp = {
     { id: '1-4-b',
       text: 'A fast-spiking cell can follow input at {0}.',
       blanks: [{ answer: '200 Hz or more', options: ['about 5 Hz', 'about 20 Hz', '200 Hz or more'] }],
-      card: { q: 'Top sustained firing rate of a fast-spiking PV interneuron?', a: '200 Hz or more' } },
+      card: { q: 'How fast an input train can a fast-spiking PV interneuron follow, one spike per input?', a: '200 Hz or more' } },
     { id: '1-4-c',
       text: 'A calcium-driven potassium brake makes a fast cell {0}.',
       blanks: [{ answer: 'slow down during a long input', options: ['slow down during a long input', 'fire faster', 'miss only the first input'] }],
-      card: { q: 'Why do fast-spiking interneurons lack strong spike-frequency adaptation?', a: 'A brake that builds up with each spike (e.g. K(Ca)) would make them slow during sustained firing' } },
+      card: { q: 'What does a calcium-activated potassium brake do to a fast-spiking cell during a long strong input?', a: 'Makes it slow down; fast-spiking PV cells show little such adaptation' } },
   ],
   experiment: {
     id: '1-4-x',
@@ -572,10 +590,9 @@ const keepUp = {
     build: withChannels(bench(), []),
     test: 0,
     readout(r, { m, ports }) {
-      const w = spikeWidth(r, m, ports.cell, LEAD);
-      return [{ label: 'pulses answered', value: `${answered(r, m, ports.cell)} of ${NPULSE}` }, { label: 'spike width', value: w == null ? '—' : `${w} ms` }];
+      return [{ label: 'pulses answered', value: `${answered(r, m, ports.cell)} of ${NPULSE}` }];
     },
-    after: 'Its spikes now last 1 ms and leave it unready for several milliseconds, so it skips pulses. Blocking Kv3 in real fast-spiking cells broadens their spikes and cuts their top firing rate in the same way.',
+    after: 'Its spikes widen to 1 ms and, more to the point, after each one it stays hard to fire for over 10 ms while its sodium channels recover, so it skips pulses. Blocking Kv3 in real fast-spiking cells broadens their spikes and cuts their top firing rate in the same way.',
     card: { q: 'What happens to a fast-spiking cell when its Kv3 channels are blocked?', a: 'Spikes widen and it can no longer follow high-frequency input' },
   },
   reference: withChannels(bench(), ['kv3']),
@@ -590,11 +607,14 @@ const keepUp = {
 // ---------------------------------------------------------------------------
 // 1-5 Rebound (T-type Ca -> relay)
 //
-// -1.5 rheobase for 200 ms, then release: t bursts 5 spikes (ISIs 5-17 ms), kca+t 4,
-// kv3+t 7; nothing without t. -1.5 for 20 ms: no channel set fires. 20 Hz input through
-// a fixed AMPA 3 synapse: every set relays 1 for 1 (Kv3 adds doublets; not tested).
-// Anything with h fires on its own (3-50 Hz): restless. HCN is the tempting wrong answer
-// (its card says it helps a cell rebound).
+// Inhibition then release (spikes after; lowest V; T-type ready at release, from tReady):
+//   -1.5 for 200 ms: t bursts 5 (-88 mV, 84 % ready), kca+t 4, kv3+t 7; nothing without t.
+//   -1.5 for 20 ms: -78 mV, 12 % ready, nothing fires.  -0.5 for 200 ms: -71 mV, 18 %, nothing.
+// 20 Hz input through a fixed AMPA 3 synapse: every set relays every input, but Kv3 answers
+// each with two spikes (ready again ~1 ms later while the 2 ms AMPA current still pushes).
+// Steady drive 1.5 rheobase: rate first 100 ms -> last 300 ms: none, t 40 -> 40, kv3+t 50 -> 53,
+// anything with kca 20 -> 3 (tires).  Anything with h fires on its own: restless.
+// So only t passes; HCN is the tempting wrong answer (its card says it helps a cell rebound).
 
 const relayTest = {
   name: 'awake: relay',
@@ -602,39 +622,77 @@ const relayTest = {
   check(r, { m, ports }) {
     const c = ports.cell;
     const f = m.followRatio(r, c, ports.in, LEAD, 600, 5);
-    const readouts = [{ label: 'inputs passed on', value: `${Math.round(f * 100)} %`, ok: f >= 0.9 }];
-    return verdict(readouts, restless(r, m, c) ?? (f < 0.9 ? { id: 'no-relay', text: 'It drops inputs that it should pass on.' } : null));
-  },
-  scope: { show: ['in', 'cell'], mode: 'voltage', window: [0, 600] },
-};
-
-const burstTest = {
-  name: 'long inhibition',
-  stimulus: { duration: 600, inputs: { I: { kind: 'current', amp: -1.5, start: LEAD, end: LEAD + 200 } } },
-  check(r, { m, ports }) {
-    const c = ports.cell, t0 = LEAD + 200;
-    const n = m.count(r, c, t0, t0 + 60);
-    const b = m.bursts(r, c, t0, t0 + 60, 12)[0];
-    const ok = !!b && b.n >= 3;
-    const readouts = [{ label: 'spikes on release', value: `${n}` }, { label: 'burst of 3 or more', value: ok ? 'yes' : 'no', ok }];
-    let fail = restless(r, m, c);
-    if (!fail && !ok) fail = n
-      ? { id: 'weak-burst', text: `It fires ${n === 1 ? 'a single spike' : 'a couple of spikes'} when the inhibition ends, not a burst.` }
-      : { id: 'no-burst', text: 'When the long inhibition ends the cell just drifts back to rest. It should answer with a burst.' };
+    const per = m.count(r, c, LEAD, 600) / Math.max(1, m.count(r, ports.in, LEAD, 600));
+    const readouts = [
+      { label: 'inputs passed on', value: `${Math.round(f * 100)} %`, ok: f >= 0.9 },
+      { label: 'spikes per input', value: `${Math.round(per * 10) / 10}`, ok: per <= 1.1 },
+    ];
+    const fail = restless(r, m, c)
+      ?? (f < 0.9 ? { id: 'no-relay', text: 'It drops inputs that it should pass on.' }
+        : per > 1.1 ? { id: 'doublets', text: 'It answers inputs with two spikes each: after a spike it is ready to fire again within about a millisecond, while the input is still pushing.' } : null);
     return verdict(readouts, fail);
   },
-  scope: { show: ['cell'], mode: 'voltage', window: [0, 500] },
+  scope: { show: ['in', 'cell'], mode: 'voltage', window: [0, 400] },
 };
+
+const steadyDrive = {
+  name: 'awake: steady drive',
+  stimulus: { duration: 900, inputs: { I: { kind: 'current', amp: 1.5, start: LEAD, end: 900 } } },
+  check(r, { m, ports }) {
+    const c = ports.cell;
+    const early = hz(m.count(r, c, LEAD, LEAD + 100), 100), late = hz(m.count(r, c, 600, 900), 300);
+    const ok = early > 0 && late >= 0.75 * early;
+    const readouts = [{ label: 'first 100 ms', value: `${early} Hz` }, { label: 'last 300 ms', value: `${late} Hz`, ok }];
+    const fail = restless(r, m, c)
+      ?? (!ok ? { id: 'tires', text: `Under a steady drive it opens at ${early} Hz and slows to ${late} Hz. Something builds up as it fires and holds it back.` } : null);
+    return verdict(readouts, fail);
+  },
+  scope: { show: ['cell'], mode: 'voltage', window: [0, 900] },
+};
+
+// An inhibition of the given depth and length, then release. burst: whether the end must be
+// answered with a burst of 3 or more (else: no spikes at all).
+function inhibition(name, amp, ms, burst) {
+  const t0 = LEAD + ms;
+  return {
+    name,
+    stimulus: { duration: t0 + 300, inputs: { I: { kind: 'current', amp, start: LEAD, end: t0 } } },
+    check(r, { m, ports, build }) {
+      const c = ports.cell;
+      const n = m.count(r, c, t0, t0 + 60), after = m.count(r, c, t0, t0 + 300);
+      const hasT = channelsOf(build, c).includes('t');
+      const ready = hasT ? tReady(r, c)[Math.round(t0 / (r.t[1] - r.t[0]))] : null;
+      const readouts = [
+        { label: 'lowest voltage', value: mv(m.minV(r, c, LEAD, t0)) },
+        { label: 'T-type channels ready at release', value: hasT ? `${Math.round(ready * 100)} %` : 'none fitted' },
+      ];
+      let fail = restless(r, m, c);
+      if (burst) {
+        const b = m.bursts(r, c, t0, t0 + 60, 12)[0];
+        const ok = !!b && b.n >= 3;
+        readouts.push({ label: 'spikes on release', value: `${n}` }, { label: 'burst of 3 or more', value: ok ? 'yes' : 'no', ok });
+        if (!fail && !ok) fail = n
+          ? { id: 'weak-burst', text: `It fires ${n === 1 ? 'a single spike' : 'a couple of spikes'} when the inhibition ends, not a burst.` }
+          : { id: 'no-burst', text: 'When the long inhibition ends the cell just drifts back to rest. It should answer with a burst.' };
+      } else {
+        readouts.push({ label: 'spikes after release', value: `${after}`, ok: after === 0 });
+        if (!fail && after) fail = { id: 'rebound', text: `It fires after ${name}. Only a long, deep inhibition should be answered.` };
+      }
+      return verdict(readouts, fail);
+    },
+    scope: { show: ['cell'], mode: 'voltage', window: [0, t0 + 300] },
+  };
+}
 
 const rebound = {
   id: '1-5',
   title: 'Rebound',
   engine: 'spiking',
-  client: 'Thalamus',
-  job: 'Awake, answer each input with a single spike. After a long inhibition (200 ms), answer its end with a burst of three or more spikes. A brief dip (20 ms) should pass without comment. Never fire on your own.',
+  client: 'Visual pathway, between eye and cortex',
+  job: 'Awake, answer each input with a single spike, and pass on a steady drive at a steady rate (at the end at least three quarters of the opening rate). After a long, deep inhibition (200 ms), answer its end with a burst of three or more spikes. A brief dip (20 ms), or a long but shallow inhibition, should pass without comment. Never fire on your own.',
   palette: channelPalette,
   start: bench({ input: true }),
-  tests: [relayTest, burstTest, inhRelease('brief inhibition', 20, 'It fires after even a brief 20 ms dip. Only a long inhibition should be answered.')],
+  tests: [relayTest, steadyDrive, inhibition('long, deep inhibition', -1.5, 200, true), inhibition('a brief dip', -1.5, 20, false), inhibition('a long, shallow inhibition', -0.5, 200, false)],
   view: null,
   hints: [
     'The burst needs something that a long hyperpolarisation primes and a short one does not, which then gives a strong push once the inhibition ends.',
@@ -642,12 +700,12 @@ const rebound = {
   ],
   reveal: {
     title: 'How the thalamus does it: the relay cell\'s two modes',
-    text: 'Awake and depolarised, a thalamic relay cell answers strong enough inputs with single spikes, passing them on to cortex. After a long hyperpolarisation, as in sleep, its T-type calcium channels recover from inactivation; when the inhibition ends they open, give a broad calcium spike, and a burst of sodium spikes rides on top. A brief dip does not leave time for them to recover. Jahnsen and Llinás described these two modes in 1984. Relay cells have HCN channels too, which help shape the rebound, but in this game HCN alone would keep the cell firing. The bursts, timed by inhibition from the thalamic reticular nucleus, help make the spindles and slow waves of sleep.',
+    text: 'Awake and depolarised, a thalamic relay cell answers strong enough inputs with single spikes, passing them on to cortex. After a long hyperpolarisation, as in sleep, its T-type calcium channels recover from inactivation; when the inhibition ends they open, give a broad calcium spike, and a burst of sodium spikes rides on top. A brief dip does not leave them time to recover, and a shallow one does not pull the voltage low enough (they recover below about −75 mV). Jahnsen and Llinás described these two modes in 1984. Relay cells have HCN channels too, which help shape the rebound, but in this game HCN alone would keep the cell firing. The bursts, timed by inhibition from the thalamic reticular nucleus, help make the spindles and slow waves of sleep.',
   },
   unlocks: ['relay'],
   notebook: [
     { id: '1-5-a',
-      text: 'A 20 ms dip is not enough: T-type calcium channels need about {0} of hyperpolarisation before they can fire a burst.',
+      text: 'A 20 ms dip is not enough: T-type calcium channels need about {0} of deep hyperpolarisation before they can fire a burst.',
       blanks: [{ answer: 'a hundred ms or so', options: ['1 ms', 'a hundred ms or so', '10 s'] }],
       card: { q: 'How long must a thalamic relay cell be hyperpolarised before it can rebound-burst?', a: 'About 100 ms or more (T-type channels de-inactivate)' } },
     { id: '1-5-b',
@@ -668,8 +726,8 @@ const rebound = {
     question: 'In the brain\'s version, the T-type calcium channels are missing. After the long inhibition the cell…',
     options: ['bursts anyway', 'drifts back to rest without firing', 'fires constantly', 'fires a longer burst'], answer: 1,
     build: withChannels(bench({ input: true }), []),
-    test: 1,
-    readout(r, { m, ports }) { return [{ label: 'spikes on release', value: `${m.count(r, ports.cell, LEAD + 200, LEAD + 260)}` }]; },
+    test: 2,
+    readout(r, { m, ports }) { return [{ label: 'lowest voltage', value: mv(m.minV(r, ports.cell, LEAD, LEAD + 200)) }, { label: 'spikes on release', value: `${m.count(r, ports.cell, LEAD + 200, LEAD + 260)}` }]; },
     after: 'Nothing is left to rebound with. Relay cells in mice lacking the main thalamic T-type channel (Cav3.1) cannot fire these bursts, and the mice resist some experimentally induced absence seizures.',
     card: { q: 'What do thalamic relay cells lose without T-type calcium channels?', a: 'Rebound bursts (such mice also resist some experimentally induced absence seizures)' },
   },
@@ -679,13 +737,21 @@ const rebound = {
     { name: 'HCN (helps rebound)', build: withChannels(bench({ input: true }), ['h']), failId: 'restless' },
     { name: 'T-type and HCN', build: withChannels(bench({ input: true }), ['t', 'h']), failId: 'restless' },
     { name: 'K(Ca)', build: withChannels(bench({ input: true }), ['kca']), failId: 'no-burst' },
+    { name: 'T-type and K(Ca)', build: withChannels(bench({ input: true }), ['t', 'kca']), failId: 'tires' },
+    { name: 'T-type and Kv3', build: withChannels(bench({ input: true }), ['t', 'kv3']), failId: 'doublets' },
+    { name: 'T-type, K(Ca) and Kv3', build: withChannels(bench({ input: true }), ['t', 'kca', 'kv3']), failId: 'tires' },
   ],
 };
 
 // ---------------------------------------------------------------------------
 // 1-6 Clock (HCN + K(Ca) -> pace)
 //
-// 2.5 s, no input; rate and ISI CV over 500-2500 ms. Then a steady push of 0.4 rheobase.
+// 2.5 s, no input; rate over 500-2500 ms. Then a steady push of 0.4 rheobase.
+// The game's HCN stays ~31 % open throughout (Vreset -60 never reaches its -75 mV half-point),
+// so it acts as a steady push; K(Ca) decaying after each beat is what makes the creep back up.
+// Every h build beats with ISI CV 0 (noise 0.3: CV 0.09-0.16 across the four that pass), so
+// steadiness discriminates nothing and is not tested. Spare kv3 or t change nothing honest
+// either; the job says spare channels cost (score.channels).
 //   h alone 30 Hz (too-fast), h+kv3 48, h+t 31; kca+h 3 Hz -> 6 Hz with the push (pass),
 //   kca+h+t 2.5, kca+h+kv3 3, all four 2.5 (pass); no h: silent.
 
@@ -695,18 +761,15 @@ const clockTest = (name, push) => ({
   stimulus: { duration: 2500, inputs: push ? { I: { kind: 'current', amp: push, start: 0, end: 2500 } } : {} },
   check(r, { m, ports }) {
     const c = ports.cell;
-    const rate = m.rate(r, c, 500, 2500), cv = m.cv(r, c, 500, 2500);
-    const steady = cv != null && cv <= 0.2;
+    const rate = m.rate(r, c, 500, 2500);
     const hi = push ? 15 : BEAT[1];
     const readouts = [
       { label: 'beats per second', value: `${Math.round(rate * 10) / 10}`, ok: rate >= BEAT[0] && rate <= hi },
-      { label: 'beat', value: cv == null ? 'none' : steady ? 'steady' : 'ragged', ok: steady },
     ];
     let fail = null;
     if (rate === 0) fail = { id: 'silent', text: 'The cell sits at rest, waiting for input that never comes.' };
     else if (rate > hi) fail = { id: 'too-fast', text: `It fires on its own, but races at ${Math.round(rate)} Hz. A clock that ticks a few times a second needs something to hold it back after each beat.` };
     else if (rate < BEAT[0]) fail = { id: 'too-slow', text: 'It beats, but too rarely.' };
-    else if (!steady) fail = { id: 'ragged', text: 'It fires on its own, but unevenly.' };
     return verdict(readouts, fail);
   },
   scope: { show: ['cell'], mode: 'voltage', window: [0, 2500] },
@@ -717,27 +780,27 @@ const clock = {
   title: 'Clock',
   engine: 'spiking',
   client: 'Brainstem',
-  job: 'No one will drive this cell. Fire by yourself, steadily, a few times a second (1 to 8). A gentle steady push should speed the beat (up to 15 a second) but keep it steady.',
+  job: 'No one will drive this cell. Fire by yourself a few times a second (1 to 8). A gentle steady push should speed the beat (up to 15 a second). Every channel you fit counts against your score, so fit only what the clock needs.',
   palette: channelPalette,
   start: bench(),
   tests: [clockTest('on its own', 0), clockTest('gentle push', 0.4)],
   view: null,
   hints: [
     'Two jobs: something must pull the cell back up towards threshold after every spike, and something must hold it down for a while after each one.',
-    'HCN channels open as the cell repolarises and drag it back up. On their own they race; the brake that sets the pace is the one that made the regular-spiking cell slow down.',
+    'The HCN current open at rest is a steady push: on its own it makes the cell race. The brake that sets the pace is the one that made the regular-spiking cell slow down.',
   ],
   reveal: {
     title: 'How the brain (and heart) does it: the pacemaker',
-    text: 'HCN channels open slowly after each spike, as the cell repolarises, and let in a depolarising current (the h or "funny" current) that creeps the voltage back to threshold; a slow potassium current after each spike holds the cell down for a while and so sets the period. HCN helps set the pace in the heart\'s sinoatrial node and in some neurons; other clock cells rely more on sodium or calcium currents, and many brain rhythms come from networks rather than single clock cells. Excitation hurries the next beat and inhibition delays it, so a clock cell can be steered.',
+    text: 'In the game the clock has two parts. The HCN channels open at rest let in a steady depolarising current (the h or "funny" current) that pushes the cell towards threshold. After each beat K(Ca) holds it down; as that brake wears off over a few hundred milliseconds the voltage creeps back up to threshold and the cell fires again, so the brake sets the period. Real HCN channels also open further each time the cell repolarises after a beat, which steepens that creep (the pacemaker ramp). HCN helps set the pace in the heart\'s sinoatrial node and in some neurons; other clock cells rely more on sodium or calcium currents, and many brain rhythms come from networks rather than single clock cells. Excitation hurries the next beat and inhibition delays it, so a clock cell can be steered.',
   },
   unlocks: ['pace'],
   notebook: [
-    { id: '1-6-a',
+    { id: '1-6-a', told: true,
       text: 'HCN channels open when the cell is {0}, and drive it back up.',
       blanks: [{ answer: 'hyperpolarised', options: ['hyperpolarised', 'depolarised', 'firing'] }],
       card: { q: 'When do HCN channels open, and what do they do?', a: 'On hyperpolarisation; they let in a depolarising current that pulls the cell back up' } },
     { id: '1-6-b',
-      text: 'In a pacemaker cell, HCN gives the push towards threshold and a slow {0} current after each spike sets the pace.',
+      text: 'In the game\'s clock, HCN gives a steady push towards threshold and a slow {0} current after each spike sets the pace.',
       blanks: [{ answer: 'potassium', options: ['sodium', 'potassium', 'chloride'] }],
       card: { q: 'What two opposing currents make a single-cell pacemaker in this game?', a: 'HCN (h) current pushing up, slow after-spike potassium current holding down' } },
     { id: '1-6-c',

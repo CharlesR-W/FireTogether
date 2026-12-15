@@ -16,7 +16,7 @@
 import { simulate } from '../engine/index.js';
 import * as measure from '../engine/measure.js';
 import * as measureRate from '../engine/measure-rate.js';
-import { validate, playerNodes, playerEdges } from './validate.js';
+import { validate } from './validate.js';
 
 export const m = { ...measure, ...measureRate };
 
@@ -65,7 +65,9 @@ export function runTest(level, test, build) {
 
 export function runLevel(level, build) {
   const errors = validate(level, build);
-  const pNodes = playerNodes(level, build), pEdges = playerEdges(level, build);
+  // Scored parts: everything the player could have left out, i.e. every part not marked fixed.
+  // (Editable parts the level pre-placed count too, so swapping one costs what building it would.)
+  const pNodes = (build.nodes || []).filter((n) => !n.fixed), pEdges = (build.edges || []).filter((e) => !e.fixed);
   const score = { cells: pNodes.length, edges: pEdges.length, energy: 0 };
   // On levels that offer channels, every channel fitted to any cell counts (fewer is better).
   if (level.palette?.channels?.length) score.channels = (build.nodes || []).reduce((k, n) => k + (n.channels?.length || 0), 0);

@@ -21,7 +21,7 @@ const MOCK = (flag('--mock') ? '&mock' : '') + (flag('--dev') ? '&dev' : '');
 const SIZES = { small: [1366, 768], big: [1920, 1080] };
 mkdirSync('shots', { recursive: true });
 
-const exe = ['/home/crw/.local/bin/chromium', '/usr/bin/chromium'].find((p) => existsSync(p));
+const exe = [process.env.CHROMIUM, '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => p && existsSync(p));
 const browser = await chromium.launch({ executablePath: exe, headless: true });
 const context = await browser.newContext({ acceptDownloads: true }); // one context, so the save carries from page to page
 const problems = [];

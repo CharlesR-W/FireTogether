@@ -208,8 +208,8 @@ function checkVeto(b0, b1) {
     let fail = null;
     if (duringHz > before + 5) fail = { id: 'excites', text: 'B makes the cell fire faster, not slower. B releases glutamate, and glutamate on this cell excites.' };
     else if (during > 0 && (duringHz >= before * 0.8 || path.fires <= 1)) fail = { id: 'unmoved', text: `The cell fires straight through B as if nothing had happened.${path.why}` };
-    else if (during > 0) fail = { id: 'leaks', text: `The cell is slowed while B fires but still gets ${plural(during, 'spike')} through.${path.why}` };
-    else if (!resumed) fail = { id: 'lingers', text: gap == null ? 'The cell is silenced and stays silent long after B has stopped. Whatever silences it lingers.' : `The cell stays silent for ${gap} ms after B stops; the client wants it back within 50 ms. Whatever silences it lingers.` };
+    else if (during > 0) fail = { id: 'leaks', text: `The cell is slowed while B fires but still gets ${plural(during, 'spike')} through${resumed ? '' : `, and is back only ${gap == null ? 'long' : `${gap} ms`} after B stops`}.${path.why}` };
+    else if (!resumed) fail = { id: 'lingers', text: `${gap == null ? 'The cell is silenced and stays silent long after B has stopped.' : `The cell stays silent for ${gap} ms after B stops; the client wants it back within 50 ms.`}${path.lingers}` };
     return verdict(readouts, fail);
   };
 }
@@ -219,13 +219,22 @@ function checkVeto(b0, b1) {
 function vetoPath(r, m, build, c, b0, b1) {
   const fromB = build.edges.filter((e) => e.from === 'B' && e.to !== c);
   const inh = build.edges.filter((e) => e.to === c && fromB.some((f) => f.to === e.from) && ['gabaa', 'gabab'].includes(e.receptor));
-  const fires = inh.length ? Math.max(...inh.map((e) => m.count(r, e.from, b0, b1))) : 0;
+  const senders = [...new Set(inh.map((e) => e.from))];
+  const fires = senders.length ? Math.max(...senders.map((id) => m.count(r, id, b0, b1))) : 0;
+  // how late the interneuron starts, and how long it keeps firing after B stops
+  const start = Math.min(Infinity, ...senders.map((id) => (m.firstSpike(r, id, b0) ?? Infinity) - b0));
+  const after = Math.max(0, ...senders.map((id) => (m.spikesOf(r, id, b1, b1 + 300).at(-1) ?? b1) - b1));
   const weak = [...inh, ...fromB.filter((e) => inh.some((i) => i.from === e.to))].some((e) => e.strength < 3);
   const tail = weak ? ' Right idea, too weak.' : '';
   const why = !inh.length ? ' Nothing that B drives inhibits it.'
     : fires <= 1 ? ` The interneuron B drives ${fires ? 'fires only once' : 'never fires'}.${tail}`
+    : start > 20 ? ` The interneuron B drives takes ${Math.round(start)} ms to start firing.`
     : tail || ' What reaches it is not enough.';
-  return { inh: inh.length, fires, why, tail };
+  const somA = inh.some((e) => e.receptor === 'gabaa' && build.nodes.find((n) => n.id === e.from)?.type === 'som');
+  const lingers = after > 5 ? ` The interneuron keeps firing for ${Math.round(after)} ms after B stops.`
+    : somA && !inh.some((e) => e.receptor === 'gabab') ? ' A SOM cell\'s inhibition lasts about 40 ms, four times a basket cell\'s.'
+    : ' Whatever silences it lingers.';
+  return { inh: inh.length, fires, why, tail, lingers };
 }
 
 const vetoTest = (name, b0, b1, duration) => ({
@@ -280,7 +289,7 @@ const veto = {
         { answer: 'GABA', options: ['GABA', 'glutamate', 'acetylcholine'] },
       ],
       card: { q: 'How can an excitatory pathway inhibit a cell?', a: 'By exciting a local inhibitory (GABA) interneuron' } },
-    { id: '2-2-c',
+    { id: '2-2-c', told: true,
       text: 'GABA-A receptors pass {0} ions, and their current lasts about {1}.',
       blanks: [
         { answer: 'chloride', options: ['chloride', 'sodium', 'calcium', 'potassium'] },
@@ -319,14 +328,14 @@ const veto = {
 // start of each fast train, then fall silent through its second half: a high-cut filter.
 // A depressing synapse (the word-match answer) runs down even at 10 Hz and fails; the
 // working circuit is a strong plain AMPA synapse plus inhibition from a cell recruited
-// through facilitating synapses (a SOM cell, whose inputs facilitate; or a PV cell
-// with 'fac' set), the frequency-dependent disynaptic inhibition of layer 5.
+// through facilitating synapses (a SOM cell, whose inputs facilitate), the
+// frequency-dependent disynaptic inhibition of layer 5. A level rule refuses 'fac' onto PV
+// (and 'dep' onto SOM): the target decides. Without it PV 'fac' (AMPA 3) -> GABA-A 3 passed.
 // The steady cell must ignore lone spikes and the first spike of a train, fire through
 // the rest and stop when it stops: a facilitating synapse of modest strength.
 // Tuned numbers (seed 1):
 //   follower AMPA 3 + SOM (AMPA 2 or 3) -> GABA-A 1-3     copies 10 Hz; quiet late in 50 Hz   pass
 //   follower AMPA 3 + SOM (AMPA 1) -> GABA-A              SOM never recruited                 'fol-steady'
-//   follower AMPA 3 + PV 'fac' (AMPA 3) -> GABA-A 3       as SOM                              pass
 //   follower AMPA 3 + PV (no fac) -> GABA-A 3             4 late spikes in 50 Hz             'fol-steady'
 //   follower AMPA 3 + SOM -> GABA-B                       silenced in the 10 Hz train too     'fol-held'
 //   follower AMPA 3 dep                                   answers 2 of 10 at 10 Hz            'fol-tires'
@@ -356,6 +365,17 @@ const warmStart = {
 
 const INHIB = ['gabaa', 'gabab'];
 const into = (build, id) => build.edges.filter((e) => e.to === id);
+
+// Level rule: the target cell decides how its inputs change from spike to spike, as the
+// reveal says. Without it a PV cell with facilitating inputs stands in for the SOM cell.
+const targetDecides = Object.assign((level, build) => {
+  const type = (id) => build.nodes.find((n) => n.id === id)?.type;
+  return build.edges
+    .filter((e) => (type(e.to) === 'pv' && e.stp === 'fac') || (type(e.to) === 'som' && e.stp === 'dep'))
+    .map((e) => ({ rule: 'target-decides', edge: e.id, text: type(e.to) === 'pv'
+      ? 'Inputs onto a PV cell cannot facilitate here: the target cell decides, and a PV cell\'s inputs depress or stay plain.'
+      : 'Inputs onto a SOM cell cannot depress here: the target cell decides, and a SOM cell\'s inputs facilitate.' }));
+}, { label: 'The target cell decides how its inputs change from spike to spike: onto a PV cell they cannot facilitate, onto a SOM cell they cannot depress.' });
 
 function checkWarm(groups) {
   return (r, { m, ports, build }) => {
@@ -392,7 +412,7 @@ function checkWarm(groups) {
     if (got < want.length) {
       const slowGot = slow.flat().filter(hit).length, slowN = slow.flat().length;
       const loneGot = [...lone.flat(), ...fast.map((g) => g[0])].filter(hit).length;
-      if (loneGot < want.length - slowN || !got) fail = { id: 'fol-weak', text: `The follower misses ${want.length - got === 1 ? 'a spike' : 'spikes'} that come after a quiet spell.${strongest && strongest < 3 ? ' Right idea, too weak.' : ' One spike after a rest should be enough to fire it.'}` };
+      if (loneGot < want.length - slowN || !got) fail = { id: 'fol-weak', text: `The follower misses ${want.length - got === 1 ? 'a spike' : 'spikes'} that come after a quiet spell.${strongest && strongest < 3 && !fExc.some((e) => e.stp === 'dep') ? ' Right idea, too weak.' : ' One spike after a rest should be enough to fire it.'}` };
       else if (fExc.some((e) => e.stp === 'dep')) fail = { id: 'fol-tires', text: `The follower answers only ${slowGot} of the ${slowN} spikes in the slow train. Its synapse runs down from spike to spike, and 100 ms between spikes is not long enough to recover.` };
       else if (fInh.length) fail = { id: 'fol-held', text: `The follower answers only ${slowGot} of the ${slowN} spikes in the slow train. Whatever holds it down lasts longer than the 100 ms between spikes.` };
       else fail = { id: 'fol-weak', text: `The follower answers only ${got} of the ${want.length} spikes it should copy.` };
@@ -438,7 +458,7 @@ const warmingUp = {
   client: 'Neocortex, layer 5',
   job: 'Two cells read the same line. The follower should copy lone spikes and a slow 10 Hz train spike for spike; in a fast 50 Hz train it should answer the first spike and be silent for the second half. The steady cell should ignore lone spikes and the first spike of any train, fire at least three times through the rest of it, and stop when it stops.',
   palette: { cells: ['pv', 'som'], receptors: ['ampa', 'nmda', 'gabaa'], channels: [], stp: ['dep', 'fac'], rules: [], delays: [], drugs: [], max: { cells: 2, edges: 7 } },
-  rules: [],
+  rules: [targetDecides],
   start: warmStart,
   tests: WARM_PROTOCOLS.map(warmTest),
   view: null,
@@ -566,10 +586,17 @@ function checkPause(kind) {
     const weak = onto.some((e) => e.strength < 3);
     let fail = null;
     if (!steady) fail = { id: 'stalled', text: 'The cell is not firing before the burst arrives, so there is nothing to pause.' };
-    else if (gap < 40) fail = { id: 'no-pause', text: onto.length && helperSpikes <= 1
-      ? `The cell barely notices the burst on line ${kind}. The interneuron line ${kind} drives fires ${helperSpikes ? 'only once, near the end of the burst' : 'not at all'}.`
-      : `The cell barely notices the burst on line ${kind}; it keeps firing at its usual pace. Nothing that line ${kind} drives inhibits it enough to stop it.` };
-    else if (kind === 'S' && gap > 110) fail = { id: 'too-long', text: `The cell stops for ${show(gap)} after the burst on line S. This pause should be brief, 110 ms at most.` };
+    else if (gap < 40) fail = { id: 'no-pause', text: `The cell pauses for only ${gap} ms after the burst on line ${kind} (it usually fires every 11 ms); it should pause for at least ${kind === 'S' ? 40 : LONG} ms.${
+      !onto.length ? ` Nothing that line ${kind} drives inhibits it.`
+      : helperSpikes <= 1 ? ` The interneuron line ${kind} drives fires ${helperSpikes ? 'only once, near the end of the burst' : 'not at all'}.`
+      : weak ? ' Right idea, too weak.' : ''}` };
+    else if (kind === 'S' && gap > 110) {
+      // does the interneuron keep firing after the burst is over?
+      const tail = Math.max(0, ...onto.map((e) => (m.spikesOf(r, e.from, BURST.at(-1) + 15, end).at(-1) ?? 0) - BURST.at(-1)));
+      fail = { id: 'too-long', text: `The cell stops for ${show(gap)} after the burst on line S. This pause should be brief, 110 ms at most.${tail > 0 ? ` The interneuron keeps firing for ${Math.round(tail)} ms after the burst ends.`
+        : onto.some((e) => e.receptor === 'gabaa' && build.nodes.find((n) => n.id === e.from)?.type === 'som') ? ' A SOM cell\'s inhibition lasts about 40 ms, four times a basket cell\'s, and a strong dose of it holds the cell down for several times that.'
+        : ' What stops it lasts too long.'}` };
+    }
     else if (kind === 'L' && extra && gap >= LONG) fail = { id: 'late-start', text: `The cell fires ${plural(extra, 'more spike')} just after the burst on line L, and only then stops, for ${show(gap)}. The long pause should start at once.${onto.length && onto.every((e) => e.receptor === 'gabab') ? ' What stops it is slow to take hold.' : ''}` };
     else if (kind === 'L' && !ok) fail = { id: 'too-short', text: `The cell is silent for ${now} ms after the burst on line L and then carries on; it should stay silent for at least ${LONG} ms.${tooShortWhy(onto, weak, extra, helperSpikes)}` };
     return verdict(readouts, fail);
@@ -739,7 +766,7 @@ function checkStrong(r, { m, ports, build }) {
   const f = followed(r, m, mn, mus, 200, 1000);
   const readouts = [
     { label: 'first 100 ms', value: `${early} Hz`, ok: early <= RATE_MAX },
-    { label: 'after that', value: `${hz} Hz`, ok: hz >= RATE_MIN && hz <= RATE_MAX },
+    { label: 'from 200 ms', value: `${hz} Hz`, ok: hz >= RATE_MIN && hz <= RATE_MAX },
     { label: 'twitches', value: `${f.hit} of ${f.n} spikes` },
   ];
   // the brake: cells the motor neuron drives that inhibit it back
@@ -796,7 +823,7 @@ const everyTerminal = {
   ],
   reveal: {
     title: 'How it works: the Renshaw cell',
-    text: 'Motor neuron axons send a branch back into the spinal cord, onto Renshaw cells, which inhibit the same motor neurons and keep them from running away. In 1954 Eccles, Fatt and Koketsu showed that this branch, like the main axon at the muscle, releases acetylcholine onto nicotinic receptors, and they named the rule behind it after Henry Dale. At the muscle, Bernard Katz found that acetylcholine is released in packets of a few thousand molecules, and each spike releases several times more than the fibre needs, so it fires every time. Real Renshaw cells release glycine as well as GABA; the game gives them GABA.',
+    text: 'Motor neuron axons send a branch back into the spinal cord, onto Renshaw cells, which inhibit the same motor neurons and keep them from running away. In 1954 Eccles, Fatt and Koketsu showed that this branch, like the main axon at the muscle, releases acetylcholine onto nicotinic receptors, and they named the rule behind it after Henry Dale. At the muscle, Bernard Katz found that acetylcholine is released in packets of several thousand molecules, and each spike releases several times more than the fibre needs, so it fires every time. Real Renshaw cells are fast: one motor spike makes a Renshaw cell fire a burst within a few milliseconds. A SOM cell can pass here with fewer spikes, but none sits in the ventral horn. Real Renshaw cells also release glycine as well as GABA; the game gives them GABA.',
   },
   unlocks: ['nach', 'motor', 'muscle'],
   notebook: [

@@ -18,7 +18,7 @@ export default {
     kind: 'channel',
     name: 'Kv3 channel',
     blurb: 'potassium that opens and shuts very fast',
-    card: 'A potassium channel that opens only near the peak of a spike and shuts again within a fraction of a millisecond. It cuts each spike short (in the game to about 0.2 ms, from 1 ms), and the sodium channels recover almost at once, so the cell can fire again about a millisecond later. Below threshold it does nothing.',
+    card: 'A potassium channel that opens only near the peak of a spike and shuts again within a fraction of a millisecond. It cuts each spike short (in the game to about 0.3 ms, from 1 ms), and the sodium channels recover almost at once, so the cell can fire again about a millisecond later. Below threshold it does nothing.',
     where: 'interneurons of cortex and hippocampus, auditory brainstem, cerebellum',
     tau: 0.5, tauLabel: '<1 ms',
     params: { cell: { spikeDur: 0.3, tref: 1.0, thJump: 1, thTau: 2, Vreset: -62 } },

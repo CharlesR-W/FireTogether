@@ -90,6 +90,11 @@
 //   agonist     modulatory receptor: A += 3d.  fast receptor: every target of an
 //               edge with that receptor gets sign*0.5d drive.
 //   antagonist  modulatory: B += 6d.  fast: those edges' weights / (1 + 4d).
+//   partial     partial agonist: modulatory: A += 2d and B += 3d together, so
+//               occupancy is pulled towards a middling value from either side
+//               (it lowers the effect where the transmitter is high and barely
+//               changes it where the transmitter is normal). fast: a little
+//               drive (0.25d) and weights / (1 + 2d).
 //   pam         positive allosteric modulator: fast receptor weights * (1 + d);
 //               modulatory stimulation * (1 + d). Needs the transmitter there.
 //   reuptake    transmitter t: U / (1 + 3d)  (level rises ~4x at d = 1)
@@ -203,7 +208,7 @@ export const RULES = {
   gated: { eta: 0.01, tauElig: 1000 },
   cf: { eta: 0.004, ltp: 0.0003, w0: 3, tauTrace: 50 },
 };
-const DRUG_K = { agonist: 3, antagonist: 6, antagonistFast: 4, reuptake: 3, enzyme: 0.8, precursor: 2, releaser: 1.5 };
+const DRUG_K = { agonist: 3, antagonist: 6, antagonistFast: 4, reuptake: 3, enzyme: 0.8, precursor: 2, releaser: 1.5, partialAg: 2, partialAnt: 3 };
 
 const interp = (tab, w) => {
   if (w <= 0) return 0;
@@ -396,7 +401,10 @@ function drugState(active) {
       const isMod = rp && rp.kind === 'receptor' && rp.params && rp.params.mod;
       if (cls === 'agonist') isMod ? add(S.A, t, DRUG_K.agonist * d) : add(S.fastAg, t, 0.5 * d);
       else if (cls === 'antagonist') isMod ? add(S.B, t, DRUG_K.antagonist * d) : mul(S.recScale, t, 1 / (1 + DRUG_K.antagonistFast * d));
-      else if (cls === 'pam') isMod ? add(S.PAM, t, d) : mul(S.recScale, t, 1 + d);
+      else if (cls === 'partial') {
+        if (isMod) { add(S.A, t, DRUG_K.partialAg * d); add(S.B, t, DRUG_K.partialAnt * d); }
+        else { add(S.fastAg, t, 0.25 * d); mul(S.recScale, t, 1 / (1 + 2 * d)); }
+      } else if (cls === 'pam') isMod ? add(S.PAM, t, d) : mul(S.recScale, t, 1 + d);
       else if (cls === 'reuptake') mul(S.U, t, 1 / (1 + DRUG_K.reuptake * d));
       else if (cls === 'enzyme') mul(S.U, t, 1 / (1 + DRUG_K.enzyme * d));
       else if (cls === 'precursor') mul(S.P, t, 1 + DRUG_K.precursor * d);

@@ -19,7 +19,15 @@
 //   tone     endogenous stimulation where the receptor is expressed with no
 //            projection (params.express on a population)
 
-const rec = (o) => ({ kind: 'receptor', tauLabel: o.tauLabel ?? (o.tau >= 1000 ? `~${o.tau / 1000} s` : `~${o.tau} ms`), ...o, params: { mod: true, tau: o.tau, ...o.params } });
+// The slow tick on the timescale ruler: params.tauSlow is in days, the
+// top-level tauSlow the interface reads is in ms.
+const DAY = 86400e3;
+const slowLabel = (d) => (d >= 7 ? `~${Math.round(d / 7)} week${d >= 14 ? 's' : ''}` : `~${d} days`);
+const slowFields = (o) => {
+  const d = o.params?.tauSlow, adapts = (o.params?.adapt || o.params?.adaptAuto || 0) > 0;
+  return d > 0 && adapts ? { tauSlow: d * DAY, tauSlowLabel: slowLabel(d) } : {};
+};
+const rec = (o) => ({ kind: 'receptor', tauLabel: o.tauLabel ?? (o.tau >= 1000 ? `~${o.tau / 1000} s` : `~${o.tau} ms`), ...slowFields(o), ...o, params: { mod: true, tau: o.tau, ...o.params } });
 
 export default {
   d1: rec({

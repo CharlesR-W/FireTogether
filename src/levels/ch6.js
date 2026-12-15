@@ -868,6 +868,179 @@ const sleepPressure = {
   ],
 };
 
+// ===========================================================================
+// 6-7 One target, many places (a D2 blocker's wanted and unwanted effects)
+//
+// Three places that carry the same D2 receptor: a mesolimbic pathway whose
+// dopamine release has been driven far above normal, a dorsal striatum where it
+// is normal, and the pituitary, where dopamine from the hypothalamus holds
+// prolactin down. The player maps the third place (the D2 brake on the
+// lactotrophs, strength 3) and chooses one drug. The test is a window: enough
+// blockade to bring the over-driven pathway back, not so much that the normal
+// ones are pushed out of their own range.
+// Tuned (accumbens Hz with the extra drive on; accumbens and dorsal striatum Hz
+// on a quiet day; prolactin release; D2 projections at strength 3):
+//   no drug            1.6 | 4.9  4.1 | 3.1    the driven pathway stays shut down
+//   D2 partial agonist 3.8 | 6.1  5.1 | 3.8    pass (reference)
+//   D2 antagonist      8.0 | 12.1 10.4 | 7.9   every place pushed past normal
+//   dopamine agonist   1.4 | 1.4  1.4 | 1.3    worse everywhere
+//   D2 antagonist at a third of the dose (the experiment)
+//                      4.2 | 9.2  7.8 | 5.8    window reached, normal places not
+//   no brake on the pituitary                  prolactin 10.0 (its own base rate)
+//   brake at strength 2, partial agonist       prolactin 6.5
+// The healthy range (no extra drive, no drug) is 4.9 Hz in the accumbens and
+// 4.1 Hz in the dorsal striatum.
+
+const D2_TILES = [
+  tile('drive', 'input', 60, 60, 'the overdriven input', { sealed: 'in' }),
+  tile('ctx', 'input', 60, 190, 'cortex to both striata', { sealed: 'in' }),
+  tile('vta', 'vta', 200, 60, 'VTA (mesolimbic)', { sealed: true }),
+  tile('nac', 'nac', 380, 60, 'accumbens cells', { sealed: true }),
+  tile('snc', 'snc', 200, 300, 'dopamine cells (motor)', { sealed: true }),
+  tile('dstr', 'd2msn', 380, 300, 'dorsal striatum, indirect', { sealed: true }),
+  tile('tida', 'tida', 560, 180, 'hypothalamic dopamine cells'),
+  tile('pit', 'pit', 700, 180, 'pituitary (prolactin)', { sealed: 'out' }),
+];
+const d2Build = (brake, drugs = []) => ({
+  nodes: D2_TILES,
+  edges: [...fix([syn('ctx', 'nac', 'ampa', 2), syn('ctx', 'dstr', 'ampa', 2), syn('drive', 'vta', 'ampa', 2),
+    syn('vta', 'nac', 'd2', 3), syn('snc', 'dstr', 'd2', 3)]),
+  ...(brake ? [syn('tida', 'pit', 'd2', brake)] : [])],
+  drugs,
+});
+const D2_STIM = (driveHz) => ({ duration: 6000, settle: 1000, inputs: { ctx: C(15), drive: C(driveHz) } });
+const D2_WIN = [4000, 6000];
+const D2_BAND = [3, 6.5];
+const QUIET_MAX = 7.5;
+const PROLACTIN_MAX = 6;
+const hasBrake = (build) => (build?.edges || []).some((e) => e.from === 'tida' && e.to === 'pit');
+
+const drivenCheck = (r, { m, ports }) => {
+  const nac = m.hz(r, ports.nac, ...D2_WIN);
+  const ok = nac >= D2_BAND[0] && nac <= D2_BAND[1];
+  return {
+    pass: ok,
+    readouts: [
+      { label: 'dopamine released, mesolimbic', value: `${pct(m.level(r, ports.vta, ...D2_WIN))} of normal`, ok: true },
+      { label: 'accumbens cells', value: `${r1(nac)} Hz`, ok },
+      { label: 'the healthy range', value: `${D2_BAND[0]} to ${D2_BAND[1]} Hz`, ok: true },
+    ],
+    fail: ok ? null : (nac < D2_BAND[0]
+      ? { id: 'still-high', text: `These cells are still held down at ${r1(nac)} Hz, well under the ${D2_BAND[0]} to ${D2_BAND[1]} Hz of a healthy pathway. Dopamine here is several times normal and it is reaching D2 receptors; something has to compete with it for them.` }
+      : { id: 'over-blocked', text: `Now they fire at ${r1(nac)} Hz, past the healthy range rather than back inside it. The receptor has been shut off, not turned down. In the clinic that is the restlessness and flatness of too much blockade.` }),
+  };
+};
+
+const quietCheck = (r, { m, ports }) => {
+  const nac = m.hz(r, ports.nac, ...D2_WIN), dstr = m.hz(r, ports.dstr, ...D2_WIN);
+  const high = nac > QUIET_MAX || dstr > QUIET_MAX, low = nac < D2_BAND[0] || dstr < D2_BAND[0];
+  const ok = !high && !low;
+  return {
+    pass: ok,
+    readouts: [
+      { label: 'accumbens cells', value: `${r1(nac)} Hz`, ok: nac <= QUIET_MAX && nac >= D2_BAND[0] },
+      { label: 'dorsal striatum, indirect pathway', value: `${r1(dstr)} Hz`, ok: dstr <= QUIET_MAX && dstr >= D2_BAND[0] },
+      { label: 'left alone, these sit at', value: '4.9 and 4.1 Hz', ok: true },
+    ],
+    fail: ok ? null : (high
+      ? { id: 'stiff', text: `With dopamine at its normal level, your drug drove the indirect pathway of the dorsal striatum to ${r1(dstr)} Hz against 4.1 Hz untouched. That pathway holds movement back, and held too hard it gives the stiffness and slowness of Parkinson's disease. The drug cannot tell this striatum from the one you were treating.` }
+      : { id: 'flattened', text: `Your drug pushed these cells the same way the excess dopamine does (${r1(nac)} and ${r1(dstr)} Hz). Whatever is wrong in the driven pathway, it is now wrong everywhere.` }),
+  };
+};
+
+const prolactinCheck = (r, { m, ports, build }) => {
+  const pro = m.hz(r, ports.pit, ...D2_WIN);
+  const brake = hasBrake(build);
+  const ok = brake && pro <= PROLACTIN_MAX;
+  return {
+    pass: ok,
+    readouts: [
+      { label: 'prolactin release', value: `${r1(pro)} Hz`, ok },
+      { label: 'held down, this should be under', value: `${PROLACTIN_MAX} Hz`, ok: true },
+    ],
+    fail: ok ? null : (!brake
+      ? { id: 'no-brake', text: `These cells release prolactin steadily on their own, and here nothing holds them back: ${r1(pro)} Hz. In the body dopamine from the hypothalamus reaches them through the blood and keeps them quiet. Until that brake is in your circuit you cannot see what a drug does to it.` }
+      : { id: 'prolactin', text: `Prolactin release is up at ${r1(pro)} Hz. Either the brake is too weak to hold these cells, or your drug has taken the dopamine off their D2 receptors as well. In the clinic this shows up as milk production, missed periods and loss of libido: the commonest reason a patient stops taking a D2 blocker.` }),
+  };
+};
+
+const manyPlaces = {
+  id: '6-7',
+  title: 'One target, many places',
+  engine: 'rate',
+  client: 'Psychiatry clinic, and endocrinology',
+  job: 'Dopamine release in the mesolimbic pathway has been driven several times above normal and the cells it reaches are shut down. Two other places carry the same D2 receptor: the dorsal striatum, where dopamine is normal, and the pituitary, where dopamine from the hypothalamus holds prolactin down. Draw in that last brake, which is missing from this map, then choose one drug that brings the driven pathway back into its healthy range and leaves the other two where they are.',
+  palette: {
+    cells: [],
+    receptors: ['d2'],
+    channels: [],
+    stp: false, rules: [], delays: [],
+    drugs: ['d2block', 'd2partial', 'daagonist'],
+    max: { cells: 0, edges: 1 },
+  },
+  rules: [],
+  start: d2Build(null),
+  tests: [
+    { name: 'the overdriven pathway', stimulus: D2_STIM(10), check: drivenCheck, scope: { show: ['nac', 'vta'], mode: 'rate' } },
+    { name: 'the places where dopamine is normal', stimulus: D2_STIM(0), check: quietCheck, scope: { show: ['nac', 'dstr'], mode: 'rate' } },
+    { name: 'prolactin', stimulus: D2_STIM(0), check: prolactinCheck, scope: { show: ['pit', 'tida'], mode: 'rate' } },
+  ],
+  view: null,
+  hints: [
+    'The pituitary cells release prolactin unless something stops them, and the hypothalamic dopamine cells are right next to them: give them the same receptor the striatum uses. Then try each drug and read all three places, not just the one you are treating.',
+    'A full blocker takes the receptor off dopamine everywhere, including the two places that were fine. What you want is something that competes with dopamine and then does a little of its work itself: a partial agonist.',
+  ],
+  reveal: {
+    title: 'How the clinic does it: the therapeutic window',
+    text: 'Every antipsychotic in use blocks D2 receptors, and how tightly it has to be held is known from PET: relief is usual once about 65 % of striatal D2 receptors are occupied, and stiffness and slowness become likely above about 80 %. That window is the whole problem, because the drug reaches every D2 receptor in the body: the dorsal striatum (parkinsonism, and after years sometimes tardive dyskinesia) and the pituitary, where lifting dopamine\'s brake raises prolactin. Aripiprazole is a partial agonist: it competes with dopamine but has some activity of its own, so it pulls the signal down where dopamine is high and leaves a floor where dopamine is normal, which is why it causes less of both. Clozapine, the most effective drug in resistant illness, binds D2 loosely and hits many other receptors, and its own risks are different again. None of this is a cure, and the dopamine excess is itself only part of the illness.',
+  },
+  unlocks: ['tida', 'pit', 'd2partial'],
+  notebook: [
+    { id: '6-7-a',
+      text: 'A drug acts everywhere its target exists, so a D2 blocker reaches the pathway being treated, the {0} and the pituitary alike.',
+      blanks: [{ answer: 'dorsal striatum', options: ['dorsal striatum', 'cerebellum', 'retina'] }],
+      card: { q: 'Why does a D2 blocker cause stiffness and raise prolactin?', a: 'The same receptor sits in the dorsal striatum and on pituitary lactotrophs; a drug cannot tell one place from another' } },
+    { id: '6-7-b',
+      text: 'Dopamine reaching the pituitary {0} the release of prolactin.',
+      blanks: [{ answer: 'holds back', options: ['holds back', 'drives'] }],
+      card: { q: 'What keeps prolactin release in check?', a: 'Dopamine from the arcuate nucleus, acting on D2 receptors on pituitary lactotrophs: a tonic brake' } },
+    { id: '6-7-c',
+      text: 'A partial agonist competes with the transmitter but only {0} activates the receptor, so it lowers the signal where the transmitter is high and leaves it nearly unchanged where it is {1}.',
+      blanks: [
+        { answer: 'weakly', options: ['weakly', 'fully'] },
+        { answer: 'normal', options: ['normal', 'absent'] },
+      ],
+      card: { q: 'What is a partial agonist, and why is one useful here?', a: 'It binds and activates only weakly: it caps a high signal and props up a low one, so the same dose suits places with different transmitter levels' } },
+    { id: '6-7-d',
+      text: 'Too little blockade leaves the illness; too much gives stiffness. A useful drug has to stay inside a {0}.',
+      blanks: [{ answer: 'window', options: ['window', 'single dose', 'receptor'] }],
+      card: { q: 'What is the therapeutic window for antipsychotics in terms of D2 occupancy?', a: 'Roughly 65-80 % of striatal D2 receptors: below it little benefit, above it parkinsonism' } },
+  ],
+  experiment: {
+    id: '6-7-x',
+    question: 'Try the full blocker at a third of the dose instead. In the places where dopamine is normal, it…',
+    options: ['leaves them where they were', 'still pushes them past normal', 'shuts them down'], answer: 1,
+    build: d2Build(3, [{ id: 'd2block', dose: 0.3 }]),
+    test: 1,
+    readout(r, { m, ports }) {
+      return [{ label: 'accumbens cells', value: `${r1(m.hz(r, ports.nac, ...D2_WIN))} Hz` },
+        { label: 'dorsal striatum, indirect pathway', value: `${r1(m.hz(r, ports.dstr, ...D2_WIN))} Hz` },
+        { label: 'prolactin release', value: `${r1(m.hz(r, ports.pit, ...D2_WIN))} Hz` }];
+    },
+    after: 'A third of the dose does bring the driven pathway into its window, but the normal places are still pushed well past where they started, because there the drug has less dopamine to compete with. Lowering the dose does not separate the places; it only moves them all together. That is what a partial agonist does differently.',
+    card: { q: 'Why does lowering the dose of a D2 blocker not remove its side effects?', a: 'It lowers occupancy everywhere at once; the places differ in their dopamine level, and a blocker leaves no floor behind' },
+    label: 'full blocker, a third of the dose',
+  },
+  reference: d2Build(3, ['d2partial']),
+  wrong: [
+    { name: 'the brake drawn, no drug', build: d2Build(3), failId: 'still-high' },
+    { name: 'a full D2 blocker', build: d2Build(3, ['d2block']), failId: 'stiff' },
+    { name: 'a dopamine agonist', build: d2Build(3, ['daagonist']), failId: 'flattened' },
+    { name: 'the right drug, no brake mapped', build: d2Build(null, ['d2partial']), failId: 'no-brake' },
+    { name: 'the brake too weak to hold', build: d2Build(2, ['d2partial']), failId: 'prolactin' },
+  ],
+};
+
 export default {
   chapter: {
     n: 6,
@@ -875,5 +1048,5 @@ export default {
     intro: 'The circuits are mostly given, and something is wrong with each. Your parts are slow modulatory projections and drugs, each of a mechanism class with a target.',
     rule: 'Modulators are broadcast and slow. One small nucleus reaches widely, through slow receptors; drugs go everywhere too.',
   },
-  levels: [switchHolds, notEnough, storm, adaptation, autoreceptor, sleepPressure],
+  levels: [switchHolds, notEnough, storm, adaptation, autoreceptor, sleepPressure, manyPlaces],
 };

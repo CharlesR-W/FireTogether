@@ -251,6 +251,23 @@ export default {
     sign: -1, transmitter: 'gaba',
     params: { base: 5, ref: 20, max: 60, tau: 30 },
   }),
+  tida: pop({
+    name: 'Arcuate dopamine cells',
+    blurb: 'dopamine to the pituitary; steady',
+    card: 'Dopamine cells of the arcuate nucleus of the hypothalamus. They release dopamine into the blood vessels that run down to the pituitary, where it acts as a hormone brake rather than a synaptic signal. They fire steadily and are not part of any brain circuit for behaviour.',
+    where: 'hypothalamus (arcuate nucleus)',
+    sign: 0, transmitter: 'da',
+    params: { base: 5, ref: 20, max: 60, tau: 30 },
+  }),
+  pit: pop({
+    name: 'Pituitary lactotrophs',
+    blurb: 'release prolactin unless held down',
+    card: 'The prolactin-releasing cells of the anterior pituitary. They are not neurons and they release steadily on their own; dopamine arriving from the hypothalamus holds them down through D2 receptors. Their "rate" here is how much prolactin they release.',
+    where: 'anterior pituitary',
+    tauLabel: '1 s here; hours in the body',
+    sign: 0, transmitter: 'pr',
+    params: { base: 10, ref: 20, max: 40, tau: 1000 },
+  }),
   adenosine: pop({
     name: 'Adenosine (sleep pressure)',
     blurb: 'builds up with activity; hours',

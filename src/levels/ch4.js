@@ -26,14 +26,23 @@ function grow(start, nodes = [], edges = []) {
 
 const cnt = (m, r, id, t0, t1) => m.count(r, id, t0, t1);
 
+/** An edge's weight halfway through training (its end weight if no trace was kept). */
+function wHalf(r, e) {
+  const E = r.edges[e.id];
+  if (!E?.wt?.length || !(E.wt[0] < 0)) return E?.wEnd ?? e.strength ?? 1;
+  const i = E.wt.findIndex((t) => t >= E.wt[0] / 2);
+  return E.w[i < 0 ? E.w.length - 1 : i];
+}
+
 /** The build's synapses from `from` onto `to`, with their weights before (w0) and after training (w). */
 function syn(r, build, from, to) {
   const es = build.edges.filter((e) => e.from === from && e.to === to && r.edges[e.id]);
   const w0 = es.reduce((a, e) => a + (r.edges[e.id].w0 ?? e.strength ?? 1), 0);
   const w = es.reduce((a, e) => a + r.edges[e.id].wEnd, 0);
+  const mid = es.reduce((a, e) => a + wHalf(r, e), 0);
   const rules = [...new Set(es.map((e) => e.rule || 'none'))];
   const receptors = [...new Set(es.map((e) => e.receptor))];
-  return { n: es.length, w0, w, rules, receptors, grew: w > w0 + 0.2, shrank: w < w0 - 0.2 };
+  return { n: es.length, w0, w, mid, rules, receptors, grew: w > w0 + 0.2, shrank: w < w0 - 0.2 };
 }
 const f1 = (x) => x.toFixed(1);
 /** Readout of a synapse's weight before and after training (not part of any pass condition). */
@@ -136,7 +145,7 @@ const level41 = {
   ],
   reveal: {
     title: 'How the amygdala does it: long-term potentiation',
-    text: 'Fear conditioning, Pavlov\'s bell with a shock for food, is stored partly at synapses onto lateral amygdala cells. Their NMDA receptors open only when glutamate arrives while the cell is depolarised, so they detect the pairing; the calcium they let in makes the spine add AMPA receptors, which carry the learned response. Bliss and Lømo found this long-term potentiation in the rabbit hippocampus in 1973; seconds of pairing induce it and it lasts hours to weeks. Here a dozen pairings do it; an animal can learn from one.',
+    text: 'Fear conditioning, Pavlov\'s bell with a shock for food, is stored partly at synapses onto lateral amygdala cells. Their NMDA receptors open only when glutamate arrives while the cell is depolarised, so they detect the pairing; the calcium they let in makes the spine add AMPA receptors, which carry the learned response. Bliss and Lømo found this long-term potentiation in the rabbit hippocampus in 1973; seconds of pairing induce it and it lasts hours to weeks. Here a dozen pairings do it; an animal can learn from one. Real fear learning also cares about order: a cue that comes just after the shock is learned weakly, if at all, which a rule that ignores order, like this one, would miss.',
   },
   unlocks: ['hebb'],
   notebook: [
@@ -146,8 +155,8 @@ const level41 = {
       card: { q: 'Hebb\'s rule: when does a synapse strengthen?', a: 'When its input and the target cell fire close together in time (within tens of ms)' } },
     { id: '4-1-b',
       text: 'After training, only the synapse of the cue that came {0} the shock had grown.',
-      blanks: [{ answer: 'just before', options: ['just before', 'long before', 'without'] }],
-      card: { q: 'In Hebbian fear conditioning, which cue\'s synapse grows?', a: 'The one whose cue comes just before the shock, so that it fires with the cell' } },
+      blanks: [{ answer: 'together with', options: ['together with', 'long before', 'without'] }],
+      card: { q: 'Under a Hebbian rule, which cue\'s synapse grows in fear conditioning?', a: 'The one whose cue arrives within tens of ms of the shock-driven firing, so that input and cell fire together' } },
     { id: '4-1-c', told: true,
       text: 'LTP is induced in {0} and can last {1}.',
       blanks: [{ answer: 'seconds', options: ['microseconds', 'seconds', 'days'] }, { answer: 'hours to weeks', options: ['milliseconds', 'a few seconds', 'hours to weeks'] }],
@@ -342,8 +351,10 @@ function test43(dir) {
   order.forEach((p, k) => { inputs[p] = { kind: 'spikes', times: [...(T_TEST3[p] != null ? [T_TEST3[p]] : []), T_SWEEP3 + k * STEP3] }; });
   return { duration: 560, inputs };
 }
+/** The probe's test: the four positions one at a time, and no sweep. */
+const TEST43_JUMP = { duration: 500, inputs: Object.fromEntries(Object.entries(T_TEST3).map(([p, t]) => [p, { kind: 'spikes', times: [t] }])) };
 
-const read43 = (r, { m, ports, build }) => {
+const read43 = (r, { m, ports, build }, dir = 'right') => {
   const centre = T_SWEEP3 + 2 * STEP3;
   const first = (r.nodes[ports.cell]?.spikes || []).find((t) => t >= T_SWEEP3 && t < T_SWEEP3 + 60);
   const d = first == null ? null : Math.round(first - centre);
@@ -352,8 +363,10 @@ const read43 = (r, { m, ports, build }) => {
   return {
     s,
     readouts: [
-      { label: 'in a sweep, the first spike', value: d == null ? 'none' : d === 0 ? 'as the dot reaches the centre' : `${Math.abs(d)} ms ${d < 0 ? 'before' : 'after'} the dot reaches the centre` },
-      { label: 'synapses: far left, left, right, far right', value: ws.every((k) => k.n) ? `${f1(ws[0].w0)} → ${ws.map((k) => f1(k.w)).join(', ')}` : ws.map((k) => (k.n ? f1(k.w) : 'none')).join(', ') },
+      ...(dir ? [{ label: 'in a last sweep, the first spike', value: d == null ? 'none' : d === 0 ? 'as the dot reaches the centre' : `${Math.abs(d)} ms ${d < 0 ? 'before' : 'after'} the dot reaches the centre` }] : []),
+      { label: 'synapses: far left, left, right, far right', value: ws.every((k) => k.n)
+        ? `began at ${f1(ws[0].w0)}; halfway ${ws.map((k) => f1(k.mid)).join(', ')}; at the end ${ws.map((k) => f1(k.w)).join(', ')}`
+        : ws.map((k) => (k.n ? f1(k.w) : 'none')).join(', ') },
     ],
   };
 };
@@ -363,7 +376,7 @@ function check43(dir) {
     : dir === 'left' ? { r2: true, l1: false, l2: false } : { l2: false, l1: false, r1: false, r2: false };
   return (r, ctx) => {
     const { m, ports } = ctx;
-    const { s, readouts: extra } = read43(r, ctx);
+    const { s, readouts: extra } = read43(r, ctx, dir);
     const fired = Object.fromEntries(Object.entries(T_TEST3).map(([p, t]) => [p, cnt(m, r, ports.cell, t, t + 15) > 0]));
     const readouts = [...['l2', 'l1', 'r1', 'r2'].map((p) => ({ label: NAME3[p], value: fired[p] ? 'fires' : 'silent', ok: want[p] == null ? undefined : fired[p] === want[p] })), ...extra];
     let fail = null;
@@ -380,7 +393,7 @@ function check43(dir) {
       fail = !k.n ? { id: 'no-path', text: `The dot always passed the ${NAME3[early]} position first, but the cell has no synapse from it.` }
         : !k.grew ? { id: 'no-learning', text: `The dot always passed the ${NAME3[early]} position first, yet the cell still ignores it: its synapse ${k.shrank ? 'shrank' : 'never changed'}.` }
           : lateGrew && k.rules.includes('hebbscale')
-            ? { id: 'no-order', text: `The ${NAME3[early]} synapse grew, but so did those of positions the dot reached only after the cell had fired, and scaling then turned them all down together. Nothing set the early position apart, so none can fire the cell alone.` }
+            ? { id: 'no-order', text: `The ${NAME3[early]} synapse ended at ${f1(k.w)}, but those of positions the dot reached only after the cell had fired grew too, up to ${f1(Math.max(...late.map((x) => x.w)))}, and scaling turned them all down together. The ${NAME3[early]} position never pulled far enough ahead to fire the cell on its own.` }
             : { id: 'too-weak', text: `The ${NAME3[early]} synapse grew, from ${f1(k.w0)} to ${f1(k.w)}, but not into one that fires the cell on its own.` };
     }
     return { pass: !fail, readouts, fail };
@@ -402,7 +415,7 @@ const level43 = {
   tests: [
     { name: 'sweeps right', stimulus: { ...test43('right'), train: train43('right') }, check: check43('right'), scope: scope43 },
     { name: 'sweeps left', stimulus: { ...test43('left'), train: train43('left') }, check: check43('left'), scope: scope43 },
-    { name: 'dot jumps about', stimulus: { ...test43('right'), train: train43(null) }, check: check43(null), scope: scope43 },
+    { name: 'dot jumps about', stimulus: { ...TEST43_JUMP, train: train43(null) }, check: check43(null), scope: scope43 },
   ],
   view: null,
   hints: [
@@ -487,9 +500,37 @@ function rivals44(build, ports) {
   return inh.map((id) => ({ id, from: build.edges.filter((e) => e.to === id && outs.includes(e.from)), to: build.edges.filter((e) => e.from === id && outs.includes(e.to)) }));
 }
 
+/** Weights of a list of edges before and after training, as "2.0 → 2.9, 3.0". */
+function wList(r, es) {
+  const w0 = es.map((e) => r.edges[e.id]?.w0 ?? e.strength ?? 1), w = es.map((e) => r.edges[e.id]?.wEnd ?? w0[0]);
+  return w0.every((x) => Math.abs(x - w0[0]) < 0.05) ? `${f1(w0[0])} → ${w.map(f1).join(', ')}` : w0.map((x, i) => `${f1(x)} → ${f1(w[i])}`).join('; ');
+}
+
+/** If the interneurons between the cells barely fire, a sentence saying so and why; else null. */
+function basket44(r, ctx) {
+  const { riv, up, iSp, kind } = read44(r, ctx);
+  if (!riv.length) return null;
+  const one = kind === 'basket cells' ? 'basket cell' : 'interneuron';
+  if (!up.length) return `Nothing drives the ${one} between them.`;
+  const most = Math.max(0, ...iSp);
+  if (most > 5) return null;
+  const grew = up.some((e) => r.edges[e.id] && r.edges[e.id].wEnd > r.edges[e.id].w0 + 0.2);
+  return `The ${one} between them ${most ? `fires only ${fmtSp(most)}` : 'never fires'} while the shapes are shown, too few to silence the rival: one cell's new synapse can barely fire it, and ${grew ? 'that synapse did not grow enough' : 'nothing in training made that synapse stronger'}.`;
+}
+
 const read44 = (r, { ports, build }) => {
   const ws = ['o1', 'o2'].map((o) => SPOTS4.map((s) => syn(r, build, ports[s], ports[o])));
-  return { ws, readouts: ws.map((row, i) => ({ label: `cell ${i + 1} synapses, spots 1 to 4`, value: `${f1(S4)} → ${row.map((k) => f1(k.w)).join(', ')}` })) };
+  const riv = rivals44(build, ports);
+  const up = riv.flatMap((x) => x.from), down = riv.flatMap((x) => x.to);
+  const iSp = riv.map((x) => (r.nodes[x.id]?.spikes || []).filter((t) => WIN4.some(([a, b]) => t >= a && t < b)).length);
+  const kind = riv.length && riv.every((x) => build.nodes.find((n) => n.id === x.id)?.type === 'pv') ? 'basket cells' : 'interneurons';
+  const readouts = ws.map((row, i) => ({ label: `cell ${i + 1} synapses, spots 1 to 4`, value: `${f1(S4)} → ${row.map((k) => f1(k.w)).join(', ')}` }));
+  if (riv.length) {
+    if (up.length) readouts.push({ label: `cells → ${kind}`, value: wList(r, up) });
+    readouts.push({ label: `${kind} → cells`, value: wList(r, down) });
+    readouts.push({ label: `${kind}, while the shapes are shown`, value: iSp.map(fmtSp).join(', ') });
+  }
+  return { ws, riv, up, iSp, kind, readouts };
 };
 
 function check44(pair, half) {
@@ -513,17 +554,18 @@ function check44(pair, half) {
       const none = [0, 1].find((i) => !ans[i][0] && !ans[i][1]);
       if (both != null) {
         const row = ws[both];
+        const wOf = (spots) => spots.map((sp) => row[SPOTS4.indexOf(sp)].w);
+        const mean = (xs) => xs.reduce((a, x) => a + x, 0) / xs.length;
+        const [hi, lo] = mean(wOf(A)) >= mean(wOf(B)) ? [A, B] : [B, A];
         const why = row.every((k) => k.grew) ? 'Every one of its synapses grew, so it learned the world, not a shape.'
           : row.every((k) => !k.grew && !k.shrank) ? `Its synapses are as they began, and at strength ${S4} either shape fires it.`
-            : `Its synapses from ${spotList([0, 1, 2, 3].filter((k) => row[k].w >= S4 - 0.2))} are strong, so spots of both shapes still reach it.`;
-        fail = { id: 'unselective', text: `Cell ${both + 1} answers both ${half ? 'spots' : 'shapes'}. ${why}` };
+            : `Its synapses ended at ${wOf(hi).map(f1).join(' and ')} from spots ${nm(hi)}, and at ${wOf(lo).map(f1).join(' and ')} from spots ${nm(lo)}: both shapes still reach it.`;
+        const tail = row.every((k) => k.grew) ? null : basket44(r, ctx);
+        fail = { id: 'unselective', text: `Cell ${both + 1} answers both ${half ? 'spots' : 'shapes'}. ${why}${tail ? ' ' + tail : ''}` };
       } else if (sel[0] >= 0 && sel[0] === sel[1]) {
-        const riv = rivals44(build, ports);
-        const fired = riv.filter((x) => (r.nodes[x.id]?.spikes || []).length > 0);
-        const recruitGrew = riv.some((x) => x.from.some((e) => r.edges[e.id] && r.edges[e.id].wEnd > r.edges[e.id].w0 + 0.2));
+        const { riv, kind } = read44(r, ctx);
         const tail = !riv.length ? 'Something has to carry the news across.'
-          : !fired.length ? `There is an interneuron between them, but it never fires: one cell's new synapse cannot fire it, and ${recruitGrew ? 'that synapse did not grow enough' : 'nothing in training made that synapse stronger'}.`
-            : 'There is inhibition between them, but it does not stop the rival firing along, so the rival learns too.';
+          : basket44(r, ctx) || `The ${kind} fire, but not enough to stop the rival firing along, so the rival learns too.`;
         fail = { id: 'twins', text: `Both cells learned ${shapeName[sel[0]]}, and neither learned the other. A synapse onto cell 1 sees only its spot and cell 1; it cannot know that cell 2 has already taken that shape. ${tail}` };
       } else if (none != null) {
         const row = ws[none];
@@ -577,7 +619,7 @@ const level44 = {
   ],
   reveal: {
     title: 'How cortex does it: competition',
-    text: 'Hebbian synapses alone make every cell learn the loudest thing in its input. Inhibition between cells turns them into rivals: whoever wins a pattern silences the other, so the loser never fires with it and never learns it. Here the rivalry itself had to be learned: a cell\'s synapse onto a basket cell was at first too weak to fire it and grew as the two fired together, as excitatory synapses onto some hippocampal interneurons do (Lamsa and colleagues, 2005). Peter Földiák showed in 1990 that Hebbian feedforward synapses plus anti-Hebbian inhibition between outputs make cells pick out different features.',
+    text: 'Hebbian synapses alone make every cell learn the loudest thing in its input. Inhibition between cells turns them into rivals: whoever wins a pattern silences the other, so the loser never fires with it and never learns it. Here the rivalry itself had to be learned: a cell\'s synapse onto a basket cell was at first too weak to fire it and grew as the two fired together. Synapses onto real interneurons do change, but by rules that differ from synapse to synapse: Hebbian at some feedforward inputs (Lamsa and colleagues, 2005), anti-Hebbian at the feedback synapses from pyramidal cells like this one (Lamsa and colleagues, 2007). Plain Hebb stands in for them here. Peter Földiák showed in 1990 that Hebbian feedforward synapses plus anti-Hebbian inhibition between outputs make cells pick out different features.',
   },
   unlocks: ['antihebb'],
   notebook: [
@@ -601,7 +643,7 @@ const level44 = {
     build: ref44('hebbscale', 'none'),
     test: 0,
     readout: (r, ctx) => read44(r, ctx).readouts,
-    after: 'One cell\'s new synapse cannot fire a basket cell, so the inhibition never acted and both cells grew the same synapses. The rivalry has to be learned along with the shapes.',
+    after: 'One cell\'s new synapse can barely fire a basket cell: here each fired two or three spikes a shape, too few to silence the rival, so both cells grew the same synapses. The rivalry has to be learned along with the shapes.',
     card: { q: 'What happens to competitive learning if the inhibition between rivals never fires?', a: 'The cells learn the same feature' },
     label: 'synapses onto basket cells fixed' },
   reference: ref44(),
@@ -669,7 +711,7 @@ function check45(pays) {
     const daFed = build.edges.some((e) => e.from === ports.juice && daCells.includes(e.to));
     if (wrongOn) {
       fail = pays === 'late'
-        ? { id: 'too-late', text: `The juice came three seconds after the presses, too late to say which press earned it, yet the ${wrongOn} light now sets off a press.` }
+        ? { id: 'too-late', text: `The juice came more than two seconds after the presses, too late to say which press earned it, yet the ${wrongOn} light now sets off a press.` }
         : { id: 'both', text: `The ${wrongOn} light never paid, yet it now sets off a press. The cell fired with both lights in training, and a synapse that sees only its own light and its own cell cannot know which press brought juice.` };
     } else if (wrongOff) {
       const k = s[wrongOff];
@@ -696,7 +738,7 @@ const level45 = {
   title: 'Worth it',
   engine: 'spiking',
   client: 'Motor cortex',
-  job: 'A red light and a green light come on in turn, and the animal presses a lever at both. Some days juice follows the red press, some days the green, a third of a second later; some days it comes only three seconds after the second press. Afterwards only a light that paid should set off a press (2 spikes or more).',
+  job: 'A red light and a green light come on in turn, and the animal presses a lever at both. Some days juice follows the red press, some days the green, a third of a second later; some days it comes late, more than two seconds after the second press. Afterwards only a light that paid should set off a press (2 spikes or more).',
   palette: { ...PALETTE_BASE, cells: ['pyr', 'pv', 'da'], receptors: ['ampa', 'gabaa'], rules: taught(5), max: { cells: 3, edges: 8 } },
   rules: ['inputs-excite', 'weights'],
   start: start45(),
@@ -721,9 +763,9 @@ const level45 = {
       blanks: [{ answer: 'dopamine', options: ['dopamine', 'an input spike', 'GABA'] }],
       card: { q: 'What is an eligibility trace?', a: 'A fading chemical mark left at a synapse by a pre-post coincidence, which a later third factor (e.g. dopamine) turns into a weight change' } },
     { id: '4-5-b',
-      text: 'Juice a third of a second after a press taught the synapse; juice three seconds later {0}.',
-      blanks: [{ answer: 'missed the trace', options: ['missed the trace', 'taught it twice', 'taught both lights'] }],
-      card: { q: 'Why does a much later reward not strengthen a dopamine-gated synapse?', a: 'The eligibility trace has faded (it lasts about a second), so the dopamine finds nothing to convert' } },
+      text: 'Juice a third of a second after a press taught the synapse; juice more than two seconds later {0}.',
+      blanks: [{ answer: 'mostly missed the trace', options: ['mostly missed the trace', 'taught it twice as much', 'taught both lights fully'] }],
+      card: { q: 'Why does a much later reward barely strengthen a dopamine-gated synapse?', a: 'The eligibility trace has mostly faded (it lasts about a second), so the dopamine finds little to convert' } },
     { id: '4-5-c', told: true,
       text: 'Dopamine cells fire to {0} reward, and after learning to the cue that predicts it.',
       blanks: [{ answer: 'unexpected', options: ['every', 'unexpected', 'missed'] }],
@@ -776,10 +818,11 @@ const read46 = (r, { m, ports, build }) => {
   const inh = build.edges.filter((e) => e.to === ports.cell && e.receptor === 'gabaa' && r.edges[e.id]);
   const srcs = [...new Set(inh.map((e) => e.from))];
   const w0 = inh.reduce((a, e) => a + (r.edges[e.id].w0 ?? e.strength), 0), w = inh.reduce((a, e) => a + r.edges[e.id].wEnd, 0);
+  const mid = inh.reduce((a, e) => a + wHalf(r, e), 0);
   const iHz = srcs.reduce((a, id) => a + cnt(m, r, id, 0, 1000), 0);
-  const readouts = [{ label: 'inhibitory synapses', value: inh.length ? `${f1(w0)} → ${f1(w)}` : 'none' }];
+  const readouts = [{ label: 'inhibitory synapses', value: inh.length ? `began at ${f1(w0)}; halfway ${f1(mid)}; at the end ${f1(w)}` : 'none' }];
   if (srcs.length) readouts.push({ label: srcs.length > 1 ? 'interneurons' : 'interneuron', value: `${iHz} spikes/s` });
-  return { inh, srcs, w0, w, iHz, readouts };
+  return { inh, srcs, w0, w, mid, iHz, readouts };
 };
 
 function check46(kind) {
@@ -799,8 +842,10 @@ function check46(kind) {
             : learned ? `Its inhibition changed, from ${f1(I.w0)} to ${f1(I.w)}, but not by enough.`
               : `Its inhibition is the same as on any other day${kind === 'ear' ? ', though the other ear has added its excitation' : ''}; nothing told it how much excitation there was.`) };
       } else {
-        fail = { id: 'too-quiet', text: `The cell is all but silent, ${hz} spike${hz === 1 ? '' : 's'} a second. ` + (kind === 'ends' && I.w > I.w0 + 0.2
-          ? 'Its inhibition grew while the other ear was busy, and never shrank back when it fell quiet.'
+        fail = { id: 'too-quiet', text: `The cell is all but silent, ${hz} spike${hz === 1 ? '' : 's'} a second. ` + (I.w > I.w0 + 0.2
+          ? `Its inhibition grew, from ${f1(I.w0)} to ${f1(I.w)}, until it outweighed the cell's excitation: ${I.inh.some((e) => e.rule === 'antihebb')
+            ? 'this rule strengthens it whenever the interneuron and the cell fire together, whatever the cell\'s rate, and an unanswered input spike takes back only a tiny step'
+            : 'nothing in this rule stops it at the right rate'}.`
           : 'Its inhibition is more than its excitation on this day.') };
       }
     }
@@ -987,7 +1032,7 @@ const level47 = {
   title: 'One eye shut',
   engine: 'spiking',
   client: 'Visual cortex, layer 4',
-  job: 'A young cell already answers both eyes (2 spikes or more to either alone). Some weeks one eye is kept shut; afterwards the cell should answer only the eye that saw. If both eyes saw the same scenes, or neither saw at all, it should still answer both. Some weeks the eyes squint: both see, but never the same thing at the same moment; afterwards the cell should answer one eye only, either one.',
+  job: 'A young cell already answers both eyes (2 spikes or more to either alone). Some weeks one eye is kept shut (a shut eye still fires now and then, at random); afterwards the cell should answer only the eye that saw. If both eyes saw the same scenes, or neither saw at all, it should still answer both. Some weeks the eyes squint: both see, but never the same thing at the same moment; afterwards the cell should answer one eye only, either one.',
   palette: { ...PALETTE_BASE, cells: ['pyr', 'pv'], receptors: ['ampa', 'gabaa'], rules: taught(6), max: { cells: 3, edges: 6 } },
   rules: ['inputs-excite', 'weights'],
   start: start47(),
@@ -1005,7 +1050,7 @@ const level47 = {
   ],
   reveal: {
     title: 'How the visual cortex does it: competition between the eyes',
-    text: 'Wiesel and Hubel sewed one eyelid of young kittens shut. Months later almost every cell in visual cortex answered only the open eye, though the shut eye\'s own pathway still worked. Shut both eyes and many cells still answered both: the eyes compete, and an eye loses only to a rival. In 1965 Hubel and Wiesel gave kittens a squint instead: both eyes saw, but never the same thing at the same place, and most cells came to answer one eye only. It works only in a critical period early in life; in adult cats shutting an eye does little. A child\'s lazy eye is treated by patching the good one, early, for the same reason.',
+    text: 'Wiesel and Hubel sewed one eyelid of young kittens shut. Months later almost every cell in visual cortex answered only the open eye, though the shut eye\'s own pathway still worked. Shut both eyes and many cells still answered both: the eyes compete, and an eye loses only to a rival. In 1965 Hubel and Wiesel gave kittens a squint instead: both eyes saw, but never the same thing at the same place, and most cells came to answer one eye only. It works only in a critical period early in life; in adult cats shutting an eye does little. A child\'s lazy eye is treated by patching the good one, early, for the same reason. The game simplifies: in real cortex the shut eye is thought to lose mainly because its own synapses weaken when its stray spikes fail to fire the cell (a Hebbian rule known as BCM), while scaling mostly drives the later rise of the open eye\'s responses.',
   },
   unlocks: [],
   notebook: [

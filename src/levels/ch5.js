@@ -17,6 +17,8 @@
 //
 // Tuning notes (rate engine, default seed) are next to each level.
 
+import { RULES } from '../engine/rate.js';
+
 export const BIDS_WINDOW = [500, 800];
 export const bidStimulus = (bids) => ({ duration: 800, settle: 800, inputs: { ctx: { kind: 'const', hz: 1, mask: bids } } });
 
@@ -109,9 +111,11 @@ const noTick = (rs, labels) => rs.map((x) => (labels.includes(x.label) ? { label
 // 5-1 Hold steady (balanced cortex)
 //
 // E -> E is given at strength 3: on its own it runs away. The player adds the
-// drive and the loop with the interneurons. Passing builds (enumerator, 3 edges):
-// in->E 1-3 with E->I / I->E at 2/3, 3/2 or 3/3; 2/2 runs away. Drive to the
-// interneurons from the thalamus as well (in->I 2) silences the pyramidal cells.
+// drive and the loop with the interneurons. Passing builds (s51 sweep, 0-3 each):
+// in->E 2 with E->I / I->E 2/3, 3/2 or 3/3; in->E 3 with 2/3 or 3/3; in->E 1 3/2;
+// 2/2 runs away. Feedforward in->I 1 passes beside in->E 2 (3/2) or 3; in->I 2
+// silences the pyramidal cells. Runaway = pinned near the 150 Hz ctxE ceiling
+// (engine flag) or a peak at 90% of it; the probe (10 Hz) must leave them >= 1 Hz.
 // Every passing build shows the paradox in the second test (I falls when the
 // probe drives it); the experiment removes E -> E and I rises instead.
 
@@ -126,17 +130,18 @@ const eiBuild = (edges) => ({ nodes: EI_TILES, edges: [...eiGiven(), ...edges] }
 const EI_REF = () => [syn('in', 'E', 'ampa', 2), syn('E', 'I', 'ampa', 3), syn('I', 'E', 'gabaa', 3)];
 const EI_STEPS = [[2, 0, 500], [6, 500, 1000], [20, 1000, 1500]];
 const EI_SCOPE = { show: ['E', 'I'], mode: 'rate', window: [0, 1500] };
-const runaway = (r, m, id) => r.flags.runaway || m.peakHz(r, id) >= 100;
+const E_MAX = 150, KEEP = 1; // the ctxE ceiling (populations.js); the least the pyramidal cells may fall to in test 2
+const runaway = (r, m, id) => (r.flags.runawayNodes || []).includes(id) || m.peakHz(r, id) >= 0.9 * E_MAX;
 
 function eiFail(kind, build, iHz) {
   if (kind === 'runaway') {
-    const text = !has(build, 'I', 'E') ? 'The pyramidal cells ran away to their ceiling. Their excitation of one another feeds on itself, and nothing inhibits them.'
-      : !has(build, 'E', 'I') ? 'The pyramidal cells ran away to their ceiling. The interneurons inhibit them, but nothing tells the interneurons how active the pyramidal cells are, so the inhibition does not grow as the excitation does.'
-        : 'The pyramidal cells ran away to their ceiling. The interneurons push back, but less than the pyramidal cells excite one another.';
+    const text = !has(build, 'I', 'E') ? `The pyramidal cells ran up to their ${E_MAX} Hz ceiling. Their excitation of one another feeds on itself, and nothing inhibits them.`
+      : !has(build, 'E', 'I') ? `The pyramidal cells ran up to their ${E_MAX} Hz ceiling. The interneurons inhibit them, but nothing tells the interneurons how active the pyramidal cells are, so the inhibition does not grow as the excitation does.`
+        : `The pyramidal cells ran up to their ${E_MAX} Hz ceiling. The interneurons push back, but less than the pyramidal cells excite one another.`;
     return { id: 'runaway', text };
   }
   const text = !has(build, 'in', 'E') ? 'The pyramidal cells stay nearly silent even under strong drive: the drive never reaches them.'
-    : has(build, 'in', 'I') ? `The pyramidal cells stay nearly silent even under strong drive. Here the drive excites the interneurons directly as well (${r0(iHz)} Hz), and their inhibition outweighs it before the pyramidal cells can respond.`
+    : has(build, 'in', 'I') ? `The pyramidal cells stay nearly silent even under strong drive. Here the drive excites the interneurons directly as well (${r0(iHz)} Hz), and at this strength their inhibition outweighs the drive's excitation of the pyramidal cells. Feedforward inhibition has to stay weaker than the direct excitation it comes with.`
       : 'The pyramidal cells stay nearly silent even under strong drive: the inhibition holds them down harder than the drive lifts them.';
   return { id: 'silent', text };
 }
@@ -146,7 +151,7 @@ const holdSteady = {
   title: 'Hold steady',
   engine: 'rate',
   client: 'Neocortex, layer 2/3',
-  job: 'The thalamus drives this patch of cortex weakly, then harder, then hard. Its pyramidal cells already excite one another strongly. Make their rate follow the drive, each step at least half as high again as the last and at least 5 Hz at the top, without running away to their 100 Hz ceiling. In the second test the interneurons get extra drive of their own, and the patch must stay steady. Watch what the interneurons themselves do.',
+  job: 'The thalamus drives this patch of cortex weakly, then harder, then hard. Its pyramidal cells already excite one another strongly. Make their rate follow the drive, each step at least half as high again as the last and at least 5 Hz at the top, without running up to their ceiling (150 Hz in this model). In the second test the interneurons get extra drive of their own, and the patch must hold: no runaway, and the pyramidal cells still firing at 1 Hz or more. Watch what the interneurons themselves do.',
   palette: { cells: [], receptors: ['ampa', 'gabaa'], channels: [], stp: false, rules: [], delays: [], drugs: [], max: { cells: 0, edges: 6 } },
   rules: ['inputs-excite'],
   start: { nodes: EI_TILES, edges: eiGiven() },
@@ -164,20 +169,23 @@ const holdSteady = {
         return { pass: !fail, fail, readouts: [
           { label: 'pyramidal (low / mid / high)', value: `${e.map((x) => x.toFixed(1)).join(' / ')} Hz`, ok: !fail },
           { label: 'interneurons (low / mid / high)', value: `${i.map(r0).join(' / ')} Hz` },
+          { label: `pyramidal peak (ceiling ${E_MAX})`, value: `${r0(m.peakHz(r, ports.E))} Hz` },
         ] };
       },
       scope: EI_SCOPE },
     { name: 'extra drive to the interneurons',
-      stimulus: { duration: 1000, settle: 600, inputs: { in: C(20), pr: C(20, 500) } },
+      stimulus: { duration: 1000, settle: 600, inputs: { in: C(20), pr: C(10, 500) } },
       check(r, { m, ports, build }) {
         const Ib = m.hz(r, ports.I, 300, 500), Ia = m.hz(r, ports.I, 800, 1000);
         const Eb = m.hz(r, ports.E, 300, 500), Ea = m.hz(r, ports.E, 800, 1000);
         let fail = null;
         if (runaway(r, m, ports.E)) fail = eiFail('runaway', build);
         else if (Eb < 5) fail = eiFail('silent', build, Ib);
+        else if (Ea < KEEP) fail = { id: 'silenced', text: `The extra drive to the interneurons silences the pyramidal cells (${Eb.toFixed(1)} → ${Ea.toFixed(1)} Hz); they should keep firing at ${KEEP} Hz or more. The inhibition is strong for the drive the pyramidal cells get.` };
         return { pass: !fail, fail, readouts: [
-          { label: 'pyramidal: before → with extra drive', value: `${Eb.toFixed(1)} → ${Ea.toFixed(1)} Hz`, ok: !fail },
+          { label: `pyramidal: before → with extra drive (${KEEP} Hz or more)`, value: `${Eb.toFixed(1)} → ${Ea.toFixed(1)} Hz`, ok: !fail },
           { label: 'interneurons: before → with extra drive', value: `${r0(Ib)} → ${r0(Ia)} Hz` },
+          { label: `pyramidal peak (ceiling ${E_MAX})`, value: `${r0(m.peakHz(r, ports.E))} Hz` },
         ] };
       },
       scope: { show: ['E', 'I', 'pr'], mode: 'rate', window: [0, 1000] } },
@@ -189,7 +197,7 @@ const holdSteady = {
   ],
   reveal: {
     title: 'How cortex does it: an inhibition-stabilised network',
-    text: 'In much of cortex, recurrent excitation is strong enough that on its own it would run away; fast interneurons that track the pyramidal rate hold it, and excitation and inhibition rise together with the input. Such a network is called inhibition-stabilised. Tsodyks and colleagues predicted in 1997 the odd thing in your second test: drive the interneurons harder and they end up firing less, because the pyramidal cells that drive them fall further. Ozeki, Ferster and colleagues found the signature in cat visual cortex in 2009, and optogenetic tests suggest it is widespread. Real cortex also has feedforward inhibition, thalamic input onto the interneurons themselves; in balance with feedback inhibition it sharpens timing rather than silencing the patch. No one tunes the balance by hand: inhibitory synapses are themselves plastic, and are thought to find it from local signals.',
+    text: 'In much of cortex, recurrent excitation is strong enough that on its own it would run away; fast interneurons that track the pyramidal rate hold it, and excitation and inhibition rise together with the input. Such a network is called inhibition-stabilised. Tsodyks and colleagues predicted in 1997 the odd thing in your second test: drive the interneurons harder and they end up firing less, because the pyramidal cells that drive them fall further. Ozeki, Ferster and colleagues found the signature in cat visual cortex in 2009, and optogenetic tests suggest it is widespread. Real cortex also has feedforward inhibition, thalamic input onto the interneurons themselves; kept weaker than the direct excitation, it sharpens timing rather than silencing the patch. No one tunes the balance by hand: inhibitory synapses are themselves plastic, and are thought to find it from local signals.',
   },
   unlocks: ['ctxE', 'ctxI'],
   notebook: [
@@ -230,10 +238,11 @@ const holdSteady = {
 // 5-2 Let one through (release by disinhibition)
 //
 // Tiles: cortex, dopamine cells, D1 striatum, GPi, thalamus. Given: GPi holds the
-// thalamus (gabaa 3), dopamine reaches D1. Bids are 10 Hz: at that rate cortex
+// thalamus (gabaa 3), dopamine reaches D1. Bids are 11 Hz (not 10, so that no
+// common build releases at exactly the bid's rate): at that rate cortex
 // exciting the thalamus directly (even at strength 3) cannot outweigh the hold,
 // which is the level's decision (excite, or lift the hold). Thalamus Hz for a bid
-// of 10: ctx->d1 / d1->gpi 2/2 10, 2/3 15, 3/2 15, 3/1 14, 1/3 0, 1/1 0; a
+// of 11: ctx->d1 / d1->gpi 2/2 13, 2/3 15, 3/2 15, 3/1 15, 1/3 1, 1/1 0; a
 // whisper of 4 releases only at 3/3. ctx->thal 3: 1 Hz (it releases at 15-20).
 
 const RELEASE_TILES = bgTiles().filter((n) => ['ctx', 'snc', 'd1', 'gpi', 'thal'].includes(n.id));
@@ -254,10 +263,11 @@ function releaseCheck(bids, want) {
       const a = `action ${held + 1}`;
       if (has(build, 'ctx', 'thal')) fail = { id: 'pushed', text: `Cortex excites the thalamus directly, but GPi's steady inhibition outweighs it: ${a} fires only ${r0(th[held])} Hz. Pushing on a held cell does not free it.` };
       else if (has(build, 'ctx', 'gpi')) fail = { id: 'tightened', text: `Cortex excites GPi, and GPi holds the thalamus: the bid tightened the hold it should lift (GPi ${r0(gpi[held])} Hz in that channel).` };
+      else if (edgesOf(build, 'ctx', 'd1').some((e) => mapOf(e) !== 'topo')) fail = { id: 'jammed', text: `Cortex bid, but ${a} stayed held (GPi ${r0(gpi[held])} Hz there). The bid reaches the striatum spread across every channel, not matched to its own, so the striatal cells in that channel get only a share of it.` };
       else if (edgesOf(build, 'd1', 'gpi').some((e) => mapOf(e) !== 'topo')) fail = { id: 'jammed', text: `Cortex bid, but ${a} stayed held (GPi ${r0(gpi[held])} Hz there). The striatal cells in that channel fire, but their inhibition is spread across every channel of GPi, so each channel gets only a share of it.` };
       else if (has(build, 'ctx', 'd1') && d1[held] < 1) fail = { id: 'jammed', text: `Cortex bid, but ${a} stayed held: the striatal cells in that channel stay silent, so the bid never gets past them.` };
       else fail = { id: 'jammed', text: `Cortex bid, but ${a} stayed held: GPi in that channel still fires ${r0(gpi[held])} Hz. Something has to quieten it there.` };
-    } else if (!ok) fail = { id: 'smeared', text: 'A bid in one channel released others that never bid. Keep the channels apart.' };
+    } else if (!ok) fail = { id: 'smeared', text: `A bid in one channel released others that never bid. Keep the channels apart${[...edgesOf(build, 'ctx', 'd1'), ...edgesOf(build, 'd1', 'gpi')].some((e) => mapOf(e) !== 'topo') ? ': here a connection reaches every channel instead of its own' : ''}.` };
     return { pass: !fail, fail, readouts: [
       { label: 'bids', value: `${bids.join(' / ')} Hz` },
       { label: 'released', value: rel.length ? rel.map(chan).join(', ') : 'none', ok },
@@ -270,9 +280,9 @@ function releaseCheck(bids, want) {
 const RELEASE_SCOPE = { show: ['thal', 'gpi', 'd1'], mode: 'rate', window: [0, 800] };
 const RELEASE_TESTS = [
   ['no bid', [0, 0, 0], []],
-  ['a bid for action 2', [0, 10, 0], [1]],
-  ['a bid for action 1', [10, 0, 0], [0]],
-  ['bids for actions 1 and 3', [10, 0, 10], [0, 2]],
+  ['a bid for action 2', [0, 11, 0], [1]],
+  ['a bid for action 1', [11, 0, 0], [0]],
+  ['bids for actions 1 and 3', [11, 0, 11], [0, 2]],
   ['a whisper for action 2', [0, 4, 0], []],
 ];
 
@@ -281,7 +291,7 @@ const letOneThrough = {
   title: 'Let one through',
   engine: 'rate',
   client: 'Basal ganglia',
-  job: 'The output nucleus, GPi, fires all the time and holds every action shut. When cortex bids for an action (10 Hz on its line), open that action and no other; a whisper (4 Hz) should open nothing. An action is open when its channel of the thalamus fires at 5 Hz or more.',
+  job: 'The motor thalamus has a steady drive of its own and would fire if nothing held it. The output nucleus, GPi, fires all the time and holds every channel of it, and so every action, shut. When cortex bids for an action (11 Hz on its line), open that action and no other; a whisper (4 Hz) should open nothing. An action is open when its channel of the thalamus fires at 5 Hz or more.',
   palette: { ...BG_PALETTE, max: { cells: 0, edges: 4 } },
   rules: ['inputs-excite'],
   start: { nodes: RELEASE_TILES, edges: releaseGiven() },
@@ -335,7 +345,7 @@ const letOneThrough = {
 // Same parts as bgTiles but the STN has three units, so its map matters, and the
 // layout is spread out. Given: the hold, dopamine, the direct route (built in
 // 5-2), and GPe's outputs. A level rule allows only connections the basal ganglia
-// have, with striatal outputs kept to their own channel: that closes the round-1
+// have, with cortical and striatal outputs kept to their own channel: that closes the round-1
 // bypasses (lateral inhibition among D1 cells, a diffuse indirect route). The
 // decision is the STN's map: focused it holds a lone bid, to all it selects.
 // Sweep notes are in the scratch scripts; passing builds all have ctx->stn and a
@@ -362,7 +372,7 @@ const PICK_TESTS = [
 // and striatal outputs keep to their channel.
 const BG_LINKS = { ctx: ['d1', 'd2', 'stn'], d2: ['gpe'], stn: ['gpi', 'gpe'], gpe: ['gpi', 'stn'], d1: ['gpi'], gpi: ['thal'], snc: ['d1', 'd2'] };
 const TILE_NAME = { ctx: 'cortex', snc: 'the dopamine cells', d1: 'D1 striatum', d2: 'D2 striatum', stn: 'the STN', gpe: 'GPe', gpi: 'GPi', thal: 'the thalamus' };
-bgWiring.label = 'Build only connections the basal ganglia have; striatal cells keep to their own channel.';
+bgWiring.label = 'Build only connections the basal ganglia have; cortex and the striatum keep to their own channel.';
 function bgWiring(level, build) {
   const out = [];
   for (const e of build.edges || []) {
@@ -373,6 +383,8 @@ function bgWiring(level, build) {
         : `${TILE_NAME[e.from][0].toUpperCase()}${TILE_NAME[e.from].slice(1)} has no direct connection to ${TILE_NAME[e.to]} in this model.` });
     else if (['d1', 'd2'].includes(e.from) && mapOf(e) !== 'topo')
       out.push({ rule: 'anatomy', edge: e.id, text: 'Striatal cells project within their own channel: keep their map matched.' });
+    else if (e.from === 'ctx' && mapOf(e) !== 'topo')
+      out.push({ rule: 'anatomy', edge: e.id, text: `Cortex reaches ${TILE_NAME[e.to]} channel by channel: keep this map matched.` });
   }
   return out.length ? out : null;
 }
@@ -411,7 +423,7 @@ const pickOne = {
   title: 'Pick one',
   engine: 'rate',
   client: 'Basal ganglia',
-  job: 'Your release route is in place, but now cortex bids for several actions at once, and the body can do only one. Let the strongest bid through and hold the others; a lone bid of 10 Hz should get through, and with no bid nothing moves. Build only connections the basal ganglia have; striatal cells keep to their own channel.',
+  job: 'Your release route is in place, but now cortex bids for several actions at once, and the body can do only one. Let the strongest bid through and hold the others; a lone bid of 10 Hz should get through, and with no bid nothing moves. Build only connections the basal ganglia have; cortical and striatal cells keep to their own channel.',
   palette: { ...BG_PALETTE, max: { cells: 0, edges: 6 } },
   rules: ['inputs-excite', bgWiring],
   start: { nodes: PICK_TILES, edges: pickGiven() },
@@ -487,7 +499,7 @@ const thStim = ({ s = [0, 0], a = [0, 0], sl = 0 }) => ({ duration: 600, settle:
   inputs: { eye: { kind: 'const', hz: 20, mask: s }, pfc: { kind: 'const', hz: 20, mask: a }, sleep: C(sl * 20) } });
 const TH_SCOPE = { show: ['ctx', 'thal', 'trn'], mode: 'rate', window: [0, 600] };
 const side = (i) => (i === 0 ? 'left' : 'right');
-const RATIO = 2.5;
+const RATIO = 2.5, SPOT = 15;
 
 const TH_LINKS = { eye: ['thal'], pfc: ['thal', 'trn'], sleep: ['thal', 'trn'], thal: ['ctx', 'trn'], ctx: ['thal', 'trn'], trn: ['thal'] };
 const TH_WHY = {
@@ -510,19 +522,21 @@ function thCheck(kind, k) {
     const o = 1 - k;
     let fail = null, main;
     if (kind === 'one') {
-      if (c[k] < 15) fail = { id: 'blocked', text: !has(build, 'eye', 'thal') || !has(build, 'thal', 'ctx') ? `The ${side(k)} spot never reaches cortex: the relay from the retina through the thalamus is not complete.` : `The ${side(k)} spot reaches cortex at only ${r0(c[k])} Hz; it should get there at 15 Hz or more.` };
+      if (c[k] < SPOT) fail = { id: 'blocked', text: !has(build, 'eye', 'thal') || !has(build, 'thal', 'ctx') ? `The ${side(k)} spot never reaches cortex: the relay from the retina through the thalamus is not complete.`
+        : `The ${side(k)} spot reaches cortex at only ${r0(c[k])} Hz; it should get there at ${SPOT} Hz or more.${has(build, 'thal', 'trn') && has(build, 'trn', 'thal') ? ' The relay excites the reticular nucleus, which inhibits the relay in return; here that loop holds the spot down.' : has(build, 'trn', 'thal') ? ' The reticular nucleus holds the relay down even while awake.' : ''}` };
       else if (c[o] > 0.5 * c[k]) fail = { id: 'smeared', text: `A spot on the ${side(k)} lights up cortex on the ${side(o)} too (${r0(c[o])} Hz). Keep the two spots apart.` };
       main = { label: 'cortex (left / right)', value: `${hzList(c)} Hz`, ok: !fail };
     } else if (kind === 'attend') {
       const ratio = c[o] > 0.5 ? c[k] / c[o] : Infinity;
       if (c[k] < 10) fail = { id: 'blocked', text: `The attended spot reaches cortex at only ${r0(c[k])} Hz. Attention should help it through, not shut it out.` };
+      else if (ratio >= RATIO && c[o] >= SPOT) fail = { id: 'unfocused', text: `The other spot still comes through at ${r0(c[o])} Hz, as strongly as a spot on its own. Lifting the attended channel is half of it; the other channel has to be held back too, below ${SPOT} Hz.` };
       else if (ratio < RATIO) {
         const why = !has(build, 'pfc', 'thal') && !has(build, 'pfc', 'trn') ? 'Attention is not connected to anything, so both spots come through alike.'
           : !has(build, 'pfc', 'thal') ? 'Here attention acts only through the reticular nucleus, and it does not favour the attended spot over the other.'
             : 'Attention lifts the attended channel, but the other still comes through strongly.';
         fail = { id: 'unfocused', text: `The attended spot comes through ${ratio.toFixed(1)} times as strongly as the other; it needs ${RATIO} times. ${why}` };
       }
-      main = { label: 'cortex, attended / other', value: `${r0(c[k])} / ${r0(c[o])} Hz (${Number.isFinite(ratio) ? ratio.toFixed(1) : 'over 10'} times; needs ${RATIO})`, ok: !fail };
+      main = { label: 'cortex, attended / other', value: `${r0(c[k])} / ${r0(c[o])} Hz (${Number.isFinite(ratio) ? ratio.toFixed(1) : 'over 10'} times; needs ${RATIO} times, and the other under ${SPOT} Hz)`, ok: !fail };
     } else {
       if (Math.max(...c) >= 3) fail = { id: 'awake', text: !has(build, 'sleep', 'trn') ? 'Asleep, and cortex still gets the picture: the sleep signal does not reach the reticular nucleus.'
         : !has(build, 'trn', 'thal') ? 'Asleep, and cortex still gets the picture: the reticular nucleus fires, but it does not reach the relay.'
@@ -542,7 +556,7 @@ const gatekeeper = {
   title: 'Gatekeeper',
   engine: 'rate',
   client: 'Thalamus, visual relay',
-  job: `Pass what each eye-spot sees to visual cortex, each to its own place, at 15 Hz or more. When attention picks one of two spots, cortex should see that one at least ${RATIO} times as strongly as the other. Asleep, cortex should see nothing (under 3 Hz). Wire only as the thalamus is wired: the retina reaches the relay, top-down input the relay or its reticular nucleus, and the reticular nucleus inhibits relay cells.`,
+  job: `Pass what each eye-spot sees to visual cortex, each to its own place, at ${SPOT} Hz or more. When attention picks one of two spots, cortex should see that one at least ${RATIO} times as strongly as the other, and the other more weakly than a spot on its own (under ${SPOT} Hz). Asleep, cortex should see nothing (under 3 Hz). Wire only as the thalamus is wired: the retina reaches the relay, top-down input the relay or its reticular nucleus, and the reticular nucleus inhibits relay cells.`,
   palette: { cells: [], receptors: ['ampa', 'gabaa'], channels: [], stp: false, rules: [], delays: [], drugs: [], maps: MAPS, max: { cells: 0, edges: 8 } },
   rules: ['inputs-excite', thWiring],
   start: { nodes: TH_TILES, edges: [] },
@@ -591,6 +605,7 @@ const gatekeeper = {
   wrong: [
     { name: 'relay only', build: thBuild(RELAY()), failId: 'unfocused' },
     { name: 'relay, sleep gate and attention on the relay', build: thBuild([...RELAY(), ...SLEEPGATE(), syn('pfc', 'thal', 'ampa', 2)]), failId: 'unfocused' },
+    { name: 'gain only: strong attention on the relay, gate shared', build: thBuild([...RELAY(), syn('sleep', 'trn', 'ampa', 2), syn('trn', 'thal', 'gabaa', 2, { map: 'all' }), syn('pfc', 'thal', 'ampa', 3)]), failId: 'unfocused' },
     { name: 'relay to all', build: thBuild([syn('eye', 'thal', 'ampa', 2, { map: 'all' }), syn('thal', 'ctx', 'ampa', 2), ...SLEEPGATE()]), failId: 'smeared' },
     { name: 'no sleep gate', build: thBuild([...RELAY(), syn('trn', 'thal', 'gabaa', 2, { map: 'all' }), syn('thal', 'trn', 'ampa', 2), syn('pfc', 'thal', 'ampa', 1)]), failId: 'awake' },
   ],
@@ -628,6 +643,7 @@ const cbStim = (interval, paired = true) => ({ duration: 700, inputs: { tone: TO
   train: { trials: 8, duration: 700, inputs: { ...(paired ? { tone: TONE } : {}), puff: C(20, TONE_ON + interval, TONE_ON + interval + 50) } } });
 const CB_SCOPE = { show: ['dcn', 'pc', 'io'], mode: 'rate', window: [0, 700] };
 const CLOSED = 8, OPEN = 5;
+const SPAN = 450; // the tests judge the eyelid from 50 ms after the tone to 50 ms past the later puff
 
 // the eyelid (deep nucleus) averaged over a stretch of the tone, in ms after it began
 const lidOver = (r, m, id, a, b) => m.hz(r, id, TONE_ON + a, TONE_ON + b);
@@ -638,7 +654,7 @@ function closesAt(r, m, id) {
 // what in the build stops the tone being timed (null when the wiring is complete)
 function cbDiagnose(build) {
   const pf = edgesOf(build, 'gr', 'pc')[0];
-  if (!pf) return { id: 'no-route', text: 'The tone never reaches the Purkinje cells through the parallel fibres, so there is no synapse there for training to change.' };
+  if (!pf) return { id: 'no-route', text: 'The tone reaches the Purkinje cells only through the interneurons, which inhibit them. With no parallel-fibre synapse onto the Purkinje cells there is nothing there for training to change.' };
   if (has(build, 'puff', 'dcn') && !has(build, 'puff', 'io')) return { id: 'reflex', text: 'The puff drives the deep nucleus directly: that is a reflex, closing the eye when the puff lands. Nothing here teaches the tone to close it beforehand.' };
   if (!has(build, 'puff', 'io')) return { id: 'deaf-olive', text: 'The inferior olive never hears the puff, so nothing tells the Purkinje cells when it came.' };
   if (!has(build, 'io', 'pc')) return { id: 'no-teacher', text: 'The olive hears the puff, but its climbing fibre does not reach the Purkinje cells, so they are never told when it came.' };
@@ -647,18 +663,30 @@ function cbDiagnose(build) {
   return null;
 }
 
+// the parallel-fibre synapses after training, as a share of where they started
+function pfReadout(r, build) {
+  const e = edgesOf(build, 'gr', 'pc')[0], E = e && r.edges?.[e.id];
+  if (!e) return { label: 'parallel-fibre synapses', value: 'none' };
+  if (!E?.final?.length) return { label: 'parallel-fibre synapses after training', value: 'unchanged' };
+  const w0 = e.w0 ?? RULES[e.rule]?.w0 ?? e.strength, f = Array.from(E.final);
+  const pc = (x) => `${Math.round((100 * x) / w0)}%`;
+  return { label: 'parallel-fibre synapses after training', value: `${pc(f.reduce((a, b) => a + b, 0) / f.length)} of their start on average, the weakest ${pc(Math.min(...f))}` };
+}
+
 function cbCheck(interval) {
   return (r, { m, ports, build }) => {
     const id = ports.dcn;
+    const pcHz = (a, b) => r0(lidOver(r, m, ports.pc, a, b));
     const at = closesAt(r, m, id);
     const rows = [
       { label: 'puff came', value: interval == null ? 'never with the tone' : `${interval} ms after the tone began` },
     ];
     let fail = null;
     if (interval == null) {
-      let top = 0; for (let t = 50; t <= 525; t += 25) top = Math.max(top, lidOver(r, m, id, t, t + 25));
-      if (top >= CLOSED) fail = { id: 'jumpy', text: `The eye closed (${r0(top)} Hz) to a tone that has never come before a puff. Only a tone that predicts the puff should do that.` };
-      rows.push({ label: 'eyelid during the tone, highest', value: `${r0(top)} Hz (closed at ${CLOSED} or more)`, ok: !fail });
+      let top = 0; for (let t = 50; t < SPAN; t += 25) top = Math.max(top, lidOver(r, m, id, t, t + 25));
+      if (top >= OPEN) fail = { id: 'jumpy', text: `The eye ${top >= CLOSED ? 'closed' : 'began to close'} (${r0(top)} Hz) to a tone that has never come before a puff. Only a tone that predicts the puff should do that.` };
+      rows.push({ label: `eyelid during the tone, highest`, value: `${top.toFixed(1)} Hz (open below ${OPEN})`, ok: !fail },
+        { label: 'Purkinje: before / during the tone', value: `${r0(m.hz(r, ports.pc, 0, TONE_ON))} / ${pcHz(50, SPAN)} Hz` });
     } else {
       const due = lidOver(r, m, id, interval, interval + 50), early = lidOver(r, m, id, 50, interval - 100);
       const outcome = early >= OPEN ? { id: 'always-shut', text: `The eyelid is closing from early in the tone (${r0(early)} Hz). It should stay open until shortly before the puff.` }
@@ -667,11 +695,11 @@ function cbCheck(interval) {
           : null;
       if (outcome) fail = cbDiagnose(build) || outcome;
       rows.push({ label: 'eyelid when the puff is due', value: `${r0(due)} Hz (closed at ${CLOSED} or more)`, ok: due >= CLOSED },
-        { label: 'eyelid early in the tone', value: `${r0(early)} Hz (open below ${OPEN})`, ok: early < OPEN });
+        { label: 'eyelid early in the tone', value: `${r0(early)} Hz (open below ${OPEN})`, ok: early < OPEN },
+        { label: 'Purkinje: before the tone / early / when the puff is due', value: `${r0(m.hz(r, ports.pc, 0, TONE_ON))} / ${pcHz(50, interval - 100)} / ${pcHz(interval, interval + 50)} Hz` });
     }
     if (fail && interval == null) fail = cbDiagnose(build) || fail;
-    rows.push({ label: 'eye begins to close', value: at == null ? 'never' : `${at} ms after the tone began` },
-      { label: 'Purkinje before the tone', value: `${r0(m.hz(r, ports.pc, 0, TONE_ON))} Hz` });
+    rows.push({ label: 'eye begins to close', value: at == null ? 'never' : `${at} ms after the tone began` }, pfReadout(r, build));
     return { pass: !fail, fail, readouts: rows };
   };
 }
@@ -681,7 +709,7 @@ const blinkInTime = {
   title: 'Blink in time',
   engine: 'rate',
   client: 'Cerebellum',
-  job: `A tone, then a puff of air in the eye. After eight pairings the eye should close on the tone alone, just before the puff would arrive, whether the puff came early or late: the deep nucleus at ${CLOSED} Hz or more means the eyelid is closed, below ${OPEN} Hz it is open. Closed when the puff is due, open early in the tone. A tone that never came before a puff should not close the eye.`,
+  job: `A tone, then a puff of air in the eye. After eight pairings the eye should close on the tone alone, just before the puff would arrive, whether the puff came early or late: the deep nucleus at ${CLOSED} Hz or more means the eyelid is closed, below ${OPEN} Hz it is open. Closed when the puff is due, open early in the tone. A tone that never came before a puff should leave the eye open. Every synapse you add is set at strength 2, except that a parallel-fibre synapse with the climbing-fibre rule starts at full strength, 3; training changes it from there.`,
   palette: { cells: [], receptors: ['ampa', 'gabaa'], channels: [], stp: false, rules: ['hebb', 'cf'], delays: [], drugs: [], max: { cells: 0, edges: 5 }, strength: 2 },
   rules: ['weights', 'inputs-excite'],
   start: { nodes: CB_TILES, edges: cbGiven() },
@@ -793,7 +821,7 @@ const rememberThePlace = {
   title: 'Remember the place',
   engine: 'rate',
   client: 'Hippocampus, CA3',
-  job: 'The entorhinal cortex shows CA3 a place once, as a pattern of eight elements. Later it offers half of that pattern. Bring back the other half (10 Hz or more), and nothing else (under 3 Hz); between showing and cue, CA3 should rest (5 Hz at most). Half of a place never shown should bring back nothing.',
+  job: 'The entorhinal cortex shows CA3 a place once, as a pattern of eight elements. Later it offers half of that pattern. Bring back the other half (10 Hz or more), and nothing else (under 3 Hz); between showing and cue, CA3 should rest (5 Hz at most). Half of a place never shown should bring back nothing. Every synapse you add is set at strength 1; a learning rule changes it from there with training.',
   palette: { cells: [], receptors: ['ampa', 'gabaa'], channels: [], stp: false, rules: ['hebb', 'antihebb'], delays: [], drugs: [], maps: MAPS, max: { cells: 0, edges: 4 }, strength: 1 },
   rules: ['weights', 'inputs-excite'],
   start: { nodes: HC_TILES, edges: hcGiven() },
