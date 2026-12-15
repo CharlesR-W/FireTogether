@@ -221,6 +221,18 @@ you need; keep them general and tested. For rhythms in short runs prefer
       blanks: [{ answer: 'GABA-A', options: ['AMPA', 'NMDA', 'GABA-A', 'GABA-B'] }],
       card: { q: 'What sets the period of the gamma rhythm (PING)?', a: 'Decay time of GABA-A inhibition (~10-25 ms)' } }
   ],
+  // Optional. Shown in the debrief before the statements: predict, then see.
+  experiment: {
+    id: '3-4-x',
+    question: 'In the brain\'s version, the basket cell\'s synapses are made five times slower. The rhythm…',
+    options: ['stops', 'slows', 'speeds up', 'is unchanged'], answer: 1,   // index into options
+    build,                           // the altered build (usually the reference with one part removed or swapped);
+                                     // it is simulated directly and need not pass validate()
+    test: 0,                         // index of the level test whose stimulus and scope are used; the interface shows
+                                     // the reference's result and the altered build's result one above the other
+    readout(result, ctx) { return [{ label, value }]; },   // optional: readouts for either result (same ctx as check)
+    after: 'One or two sentences: what happened and why.',
+    card: { q: 'What happens to gamma if GABA-A inhibition lasts longer?', a: 'It slows' } },
   // Used by tests and tools, never shown to the player:
   reference: build,                  // a full passing build (the canonical answer)
   wrong: [ { name: 'excitation only', build, failId: 'runaway' } ]   // the telling failures:

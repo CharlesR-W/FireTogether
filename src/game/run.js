@@ -31,7 +31,7 @@ function playerEnergy(result, ids) {
   for (const id of ids) {
     const n = result.nodes?.[id];
     if (!n) continue;
-    if (n.spikes) e += n.spikes.length;
+    if (result.engine !== 'rate' && n.spikes) e += n.spikes.length;
     else if (n.rate && result.t) {
       const t = result.t;
       for (let k = 1; k < n.rate.length; k++) e += n.rate[k] * (t[k] - t[k - 1]) / 1000;

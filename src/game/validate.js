@@ -3,7 +3,7 @@
 //
 // Rule ids (the interface names them in its house-rules panel):
 //   'wiring'        structural sanity: edges between existing nodes, no self-synapse,
-//                   one synapse per pair and receptor, nothing wired into an input or electrode,
+//                   one synapse per pair and receptor (self-synapses: populations always, cells if palette.self), nothing wired into an input or electrode,
 //                   strength 1-3, delays > 0
 //   'palette'       only parts in level.palette (cells, receptors, channels, stp, rules, delays, drugs)
 //   'limit'         level.palette.max.cells / .edges, counting player-placed parts only
@@ -95,7 +95,9 @@ export function validate(level, build) {
     const a = byId.get(e.from), b = byId.get(e.to);
     if (!a || !b) { add('wiring', 'A synapse is connected to a missing part.', { edge: e.id }); continue; }
     const fromStart = sEdges.has(e.id);
-    if (e.from === e.to) add('wiring', 'A cell cannot synapse onto itself here.', { edge: e.id });
+    // self-connections: populations may (their cells synapse on one another); single cells only if palette.self
+    if (e.from === e.to && !(pal.self || parts[a.type]?.kind === 'population'))
+      add('wiring', 'A cell cannot synapse onto itself here.', { edge: e.id });
     const key = `${e.from}>${e.to}>${e.receptor}`;
     if (pairs.has(key)) add('wiring', `There is already a ${nameOf(e.receptor)} synapse from ${label(a)} to ${label(b)}.`, { edge: e.id });
     pairs.add(key);
@@ -146,7 +148,8 @@ export function validate(level, build) {
   }
 
   // ---- drugs
-  for (const d of build.drugs || []) {
+  for (const d0 of build.drugs || []) {
+    const d = typeof d0 === 'string' ? d0 : d0?.id;
     if (!(pal.drugs || []).includes(d)) add('palette', `${nameOf(d)} is not available in this level.`);
   }
 

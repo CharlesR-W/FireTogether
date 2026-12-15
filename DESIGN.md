@@ -54,22 +54,32 @@ be inspected for its card: what it is, where it is found, its timescale.
 ## 3. House rules (the self-organisation constraints)
 
 Shown in a panel; the editor enforces them and says which rule a refused action
-broke. Each is introduced by the chapter in brackets.
+broke. Each is introduced by the chapter in brackets. They are the working
+assumptions of the preparation the player is in, good first approximations and
+not laws: where the brain breaks one, a later level says so and makes a puzzle
+of the exception (the basal ganglia's long-range inhibition in chapter 5 is
+the main one).
 
 - **Spikes only** (1). A cell's only output is all-or-none spikes; it can fire
   more or less often, never negatively.
-- **Dale's principle** (2). A cell releases the same transmitter at every one
-  of its synapses: it is excitatory or inhibitory, never both. The receptor
-  sets the sign's speed, the sender sets the sign.
-- **Long wires excite, inhibition is local** (3). Input lines from elsewhere
-  are excitatory; to inhibit, excite a local interneuron. Spikes cost energy.
+- **Dale's principle** (2). A cell releases the same transmitter at all of its
+  synapses, so in this game a cell is excitatory or inhibitory, never both.
+  The sender chooses the chemical; the receptor decides what it does and how
+  fast. (Real cells can co-release a second transmitter; the game gives each
+  cell one.)
+- **In cortex, long wires excite and inhibition is local** (3). Input lines
+  from elsewhere are excitatory; to inhibit, excite a local interneuron.
+  Spikes cost energy. (Mostly true of cortex. Subcortical nuclei break it.)
 - **No one sets the weights** (4). A synapse can change only from what it can
   sense: its presynaptic activity, its postsynaptic activity, and broadcast
-  chemicals. No error is delivered unless a real pathway carries it.
+  chemicals. No error is delivered unless a real pathway carries it. Every new
+  synapse starts at the same strength; the player chooses rules and routes
+  signals, experience does the rest. Learning levels are tested with two
+  different experiences on the same build, so nothing hard-wired can pass.
 - **The genome cannot name every synapse** (5). The player wires populations by
   rule (who projects to whom), not cell by cell.
 - **Modulators are broadcast and slow** (6). One small nucleus reaches
-  everywhere at once, through slow receptors; drugs go everywhere too.
+  widely, through slow receptors; drugs go everywhere too.
 
 ## 4. Chapters
 
@@ -102,7 +112,8 @@ cell afterwards.
 - Feedforward inhibition: a narrow window for coincidence.
 - Feedback inhibition: gain control, and the runaway without it.
 - Lateral inhibition: winner-take-all.
-- Gamma rhythm (PING): the inhibitory decay sets the period.
+- Gamma rhythm (PING): excitatory volley, then inhibitory volley; how long the
+  inhibition lasts mostly sets the period (drive shifts it too).
 - Half-centre oscillator: alternating left and right for swimming.
 - Disinhibition: opening a gate with an inhibitory cell (VIP ⊣ SOM ⊣ pyramidal).
 - Persistent activity: hold a cue for seconds and clear it on command.
@@ -143,7 +154,9 @@ effects.
 - The sleep/wake switch: mutual inhibition flips; orexin stops it flickering.
 - Dopamine and action: low dopamine jams the basal ganglia; routes to fix it.
 - Runaway cortex: a GABA-A positive modulator versus a sodium-channel blocker.
-- Serotonin reuptake blockade and the autoreceptor: why the effect is delayed.
+- Serotonin reuptake blockade and the autoreceptor: serotonin rises at once,
+  the cells that make it fall quiet, and firing recovers only as the
+  autoreceptors adapt (what the player can see; no claim about mood).
 - Opioids: disinhibition of dopamine cells, then tolerance and withdrawal as
   the system adapts.
 - Adenosine, sleep pressure and caffeine.
@@ -154,7 +167,10 @@ effects.
 
 Each level carries 2–4 statements, each one plain sentence with one or two
 blanks and three or four options per blank. They must be things the level
-actually showed. After a solve the player completes them; a wrong choice just
+actually showed. Before the statements, a level may run one **experiment**:
+the player predicts what happens when one part of the brain's version is
+removed or swapped, then sees the traces side by side; the observed dependency
+is a card too. After a solve the player completes them; a wrong choice just
 shakes and can be retried. The notebook screen lists completed statements by
 chapter and exports them as a tab-separated file for Anki (question, answer,
 tag `Biology::Neuro::FireTogether::ChN`). Card questions are short and
